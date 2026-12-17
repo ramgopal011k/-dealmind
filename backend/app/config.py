@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     sqlite_path: Path = Path("dealmind.sqlite3")
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-20b"
+    hindsight_api_url: HttpUrl = HttpUrl("https://api.hindsight.ai")
+    hindsight_api_key: SecretStr | None = None
 
     @property
     def allowed_origins(self) -> list[str]:

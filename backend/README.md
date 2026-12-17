@@ -27,7 +27,9 @@ Open `http://localhost:5173` and confirm the UI shows a live connection. Create 
 
 The default demo database is `backend/dealmind.sqlite3`. It persists across restarts on the same disk. To use Supabase PostgreSQL, set `SUPABASE_DB_URL` in `backend/.env` to the session pooler connection string from the Supabase Connect dialog. Include `sslmode=require` and use a database role permitted to create the `dealmind` schema and tables. Each storage mode has its own data. [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
-Briefings and Q&A use original interactions as contextual memory. Hindsight sync is unconfigured. The frontend's memory badge reports original-record storage for contextual retrieval.
+Set `HINDSIGHT_API_KEY` in `backend/.env` and restart the API to enable Hindsight. `HINDSIGHT_API_URL` defaults to `https://api.hindsight.ai`. Each deal gets its own memory bank when a new note is indexed. The original note is saved first, so a failed Hindsight request still leaves the note available for briefing and Q&A. Existing notes stay available in the database. [Hindsight Python SDK](https://docs.hindsight.ai/cloud/python-sdk/)
+
+With Hindsight enabled, the API sends new interaction text and timestamps to Hindsight and can recall relevant original note IDs for a briefing or question. DealMind checks those IDs against the requested deal's database records and uses those records as evidence. Groq generates the briefing and answer, so it still needs its own key.
 
 The API binds to localhost for the demo. The application has no sign-in or authorization layer. Keep it on a trusted local connection and use sample interactions for demonstrations. With Groq enabled, the API sends recent interaction content and deal metadata to Groq for processing.
 

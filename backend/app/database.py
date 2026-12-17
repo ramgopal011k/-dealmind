@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from fastapi import Request
 from sqlalchemy import (
@@ -16,13 +17,15 @@ from sqlalchemy import (
     event,
     insert,
     select,
+    update,
 )
 from sqlalchemy.engine import URL, make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.schema import CreateSchema
 
 from .config import BACKEND_DIR, Settings
 from .schemas.deal import Deal, DealCreate
-from .schemas.interaction import Interaction, InteractionCreate
+from .schemas.interaction import Interaction, InteractionCreate, MemorySyncStatus
 
 
 class Database:
@@ -68,6 +71,12 @@ class Database:
             Column("memory_sync_status", String(32), nullable=False),
         )
         Index("ix_interactions_deal_id_id", self.interactions.c.deal_id, self.interactions.c.id)
+        self.memory_banks = Table(
+            "memory_banks",
+            self.metadata,
+            Column("deal_id", ForeignKey(self.deals.c.id), primary_key=True),
+            Column("bank_id", String(64), nullable=False, unique=True),
+        )
 
     @staticmethod
     def _enable_foreign_keys(connection, _record):
@@ -100,23 +109,18 @@ class Database:
             ).mappings().one_or_none()
             return Deal.model_validate(row) if row is not None else None
 
-    def list_interactions(self, deal_id: int, *, latest: int | None = None) -> list[Interaction]:
-        statement = select(self.interactions).where(self.interactions.c.deal_id == deal_id)
-        if latest is None:
-            statement = statement.order_by(self.interactions.c.id)
-        else:
-            statement = statement.order_by(
-                self.interactions.c.timestamp.desc(), self.interactions.c.id.desc()
-            ).limit(latest)
-
+    def list_interactions(self, deal_id: int) -> list[Interaction]:
         with self.engine.connect() as connection:
-            rows = connection.execute(statement).mappings()
-            history = [Interaction.model_validate(row) for row in rows]
-        if latest is not None:
-            history.reverse()
-        return history
+            rows = connection.execute(
+                select(self.interactions)
+                .where(self.interactions.c.deal_id == deal_id)
+                .order_by(self.interactions.c.id)
+            )
+            return [Interaction.model_validate(row) for row in rows.mappings()]
 
-    def create_interaction(self, deal_id: int, interaction: InteractionCreate) -> Interaction:
+    def create_interaction(
+        self, deal_id: int, interaction: InteractionCreate, memory_sync_status: MemorySyncStatus
+    ) -> Interaction:
         timestamp = interaction.date or datetime.now(UTC)
         with self.engine.begin() as connection:
             row = connection.execute(
@@ -125,11 +129,43 @@ class Database:
                     **interaction.model_dump(exclude={"date"}),
                     deal_id=deal_id,
                     timestamp=timestamp.astimezone(UTC),
-                    memory_sync_status="not_configured",
+                    memory_sync_status=memory_sync_status,
                 )
                 .returning(self.interactions)
             ).mappings().one()
             return Interaction.model_validate(row)
+
+    def update_memory_status(self, interaction_id: int, status: MemorySyncStatus) -> Interaction:
+        with self.engine.begin() as connection:
+            row = connection.execute(
+                update(self.interactions)
+                .where(self.interactions.c.id == interaction_id)
+                .values(memory_sync_status=status)
+                .returning(self.interactions)
+            ).mappings().one()
+            return Interaction.model_validate(row)
+
+    def get_memory_bank(self, deal_id: int) -> str | None:
+        with self.engine.connect() as connection:
+            return connection.scalar(
+                select(self.memory_banks.c.bank_id).where(self.memory_banks.c.deal_id == deal_id)
+            )
+
+    def ensure_memory_bank(self, deal_id: int) -> str:
+        existing = self.get_memory_bank(deal_id)
+        if existing is not None:
+            return existing
+        bank_id = f"dealmind-{uuid4().hex}"
+        try:
+            with self.engine.begin() as connection:
+                connection.execute(insert(self.memory_banks).values(deal_id=deal_id, bank_id=bank_id))
+        except IntegrityError:
+            # Another request may have already assigned a bank to this deal.
+            existing = self.get_memory_bank(deal_id)
+            if existing is None:
+                raise
+            return existing
+        return bank_id
 
     def list_portfolio_interactions(self) -> list[Interaction]:
         with self.engine.connect() as connection:

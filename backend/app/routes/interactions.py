@@ -1,6 +1,10 @@
-from fastapi import APIRouter
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+from starlette.concurrency import run_in_threadpool
 
 from ..schemas.interaction import Interaction, InteractionCreate
+from ..services.memory_service import MemoryService, get_memory
 from .deals import DatabaseDependency, RequestedDeal
 
 
@@ -15,7 +19,11 @@ def list_notes(deal: RequestedDeal, database: DatabaseDependency) -> list[Intera
 
 @router.post("/notes", status_code=201)
 @router.post("/interactions", status_code=201)
-def create_note(
-    note: InteractionCreate, deal: RequestedDeal, database: DatabaseDependency
+async def create_note(
+    note: InteractionCreate,
+    deal: RequestedDeal,
+    database: DatabaseDependency,
+    memory: Annotated[MemoryService, Depends(get_memory)],
 ) -> Interaction:
-    return database.create_interaction(deal.id, note)
+    record = await run_in_threadpool(database.create_interaction, deal.id, note, memory.initial_status)
+    return await memory.sync(database, record)

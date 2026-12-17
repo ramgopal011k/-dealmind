@@ -137,7 +137,9 @@ def build_dashboard(database: Database) -> Dashboard:
         ),
         deals=deals,
         interactions=[
-            RecentInteraction(**record.model_dump(), company_name=companies[record.deal_id])
+            RecentInteraction(
+                **record.model_dump(exclude={"memory_status"}), company_name=companies[record.deal_id]
+            )
             for record in recent[:6]
         ],
         pipeline=[

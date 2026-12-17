@@ -1,10 +1,11 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
+from starlette.concurrency import run_in_threadpool
 
 from ..schemas.ai import Answer, AskRequest, Briefing
 from ..services.llm_service import LLMService
-from ..services.memory_service import MAX_INTERACTIONS, original_history
+from ..services.memory_service import MemoryService, get_memory
 from .deals import DatabaseDependency, RequestedDeal, get_deal
 
 
@@ -16,17 +17,26 @@ def get_llm(request: Request) -> LLMService:
 
 
 LLMDependency = Annotated[LLMService, Depends(get_llm)]
+MemoryDependency = Annotated[MemoryService, Depends(get_memory)]
 
 
 @router.post("/briefing")
-def briefing(deal: RequestedDeal, database: DatabaseDependency, llm: LLMDependency) -> Briefing:
-    detail = get_deal(deal, database)
-    return llm.briefing(deal, original_history(detail.interactions), detail.risk_level.lower())
+async def briefing(
+    deal: RequestedDeal, database: DatabaseDependency, llm: LLMDependency, memory: MemoryDependency
+) -> Briefing:
+    detail = await run_in_threadpool(get_deal, deal, database)
+    history = await memory.context(
+        database, deal.id, detail.interactions,
+        "Customer concerns, unresolved objections, purchase delays, and recent developments",
+    )
+    return await run_in_threadpool(llm.briefing, deal, history, detail.risk_level.lower())
 
 
 @router.post("/ask")
-def ask(
-    body: AskRequest, deal: RequestedDeal, database: DatabaseDependency, llm: LLMDependency
+async def ask(
+    body: AskRequest, deal: RequestedDeal, database: DatabaseDependency,
+    llm: LLMDependency, memory: MemoryDependency,
 ) -> Answer:
-    history = database.list_interactions(deal.id, latest=MAX_INTERACTIONS)
-    return llm.answer(deal, original_history(history), body.question)
+    records = await run_in_threadpool(database.list_interactions, deal.id)
+    history = await memory.context(database, deal.id, records, body.question)
+    return await run_in_threadpool(llm.answer, deal, history, body.question)

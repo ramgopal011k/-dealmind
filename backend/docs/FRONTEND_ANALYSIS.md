@@ -17,4 +17,4 @@ The React and Vite app centralizes network calls and response normalization in [
 
 [services/demo.js](https://github.com/ramgopal011k/dealmind-/blob/9a21768aa9c14d3905dc8e8f5ade517754aa22f3/frontend/src/services/demo.js) provides fictional sample deals, interactions, concerns, objections, briefings, and Q&A. Browser demo data uses the `dealmind.demo.v3` localStorage key. The live backend starts with its own database.
 
-The frontend memory badge accepts `synced`, `pending`, and `failed`. Live responses return `memory_status: "synced"` after an original interaction is saved and available for retrieval. The separate `memory_sync_status: "not_configured"` reports external memory synchronization.
+The frontend memory badge accepts `synced`, `pending`, and `failed`. It reflects Hindsight synchronization when enabled. For the original-record fallback, `memory_status` reports `synced` after the record is saved and `memory_sync_status` reports `not_configured`.

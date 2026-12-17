@@ -10,6 +10,7 @@ from .config import Settings
 from .database import Database
 from .routes import ai, dashboard, deals, interactions
 from .services.llm_service import AIUnavailable, InvalidAIResponse, LLMService
+from .services.memory_service import MemoryService
 
 
 logger = logging.getLogger(__name__)
@@ -26,7 +27,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.database = database
             app.state.llm = LLMService(settings)
             try:
-                yield
+                app.state.memory = MemoryService(settings)
+                try:
+                    yield
+                finally:
+                    await app.state.memory.close()
             finally:
                 app.state.llm.close()
         finally:

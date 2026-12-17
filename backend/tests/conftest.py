@@ -19,6 +19,7 @@ def settings(tmp_path):
         _env_file=None,
         supabase_db_url=None,
         groq_api_key=None,
+        hindsight_api_key=None,
         sqlite_path=tmp_path / "dealmind.sqlite3",
         cors_origins="http://localhost:5173",
     )

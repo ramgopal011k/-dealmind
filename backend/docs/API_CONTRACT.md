@@ -22,7 +22,7 @@ Record IDs are positive integers. Finding and risk `source_interaction_ids` use 
 
 - Deal creation accepts `company` or `company_name`, and `value` or `deal_value`. Stage and status are nonempty strings. Values are nonnegative with up to two decimal places and ten digits before the decimal. Responses use `company_name`, `deal_value`, `stage`, `status`, `id`, and `created_at`.
 - Summaries also include `currency` (INR), `recorded_status`, `last_interaction_at`, `interaction_count`, `open_concerns`, `open_objections`, and `risk_level`. High-risk open deals display `At Risk` and retain the entered status in `recorded_status`. The other risk levels are `Low` and `Medium`.
-- Interaction creation accepts `type` or `interaction_type` (default `note`), an optional `title`, and `content` of up to 10,000 characters. Optional `date` is an ISO 8601 date-time with a timezone. The server uses the current time when it is omitted. Responses include `id`, `deal_id`, `interaction_type`, `title`, `content`, `timestamp`, `memory_status`, and `memory_sync_status`. The memory fields report original-record storage and external synchronization, respectively.
+- Interaction creation accepts `type` or `interaction_type` (default `note`), an optional `title`, and `content` of up to 10,000 characters. Optional `date` is an ISO 8601 date-time with a timezone. The server uses the current time when it is omitted. Responses include `id`, `deal_id`, `interaction_type`, `title`, `content`, `timestamp`, `memory_status`, and `memory_sync_status`. The latter reports the external sync state (`pending`, `synced`, `failed`, or `not_configured`). For `not_configured`, the UI badge reports `synced` to indicate availability in the original-record fallback.
 - Dashboard metrics are `total_deals`, open-stage `pipeline_value`, `at_risk_deals`, `recent_activity` over seven days, and `won_value`. The dashboard includes up to six recent interactions with `company_name`, and pipeline rows with `stage`, `count`, and `value`.
 - Risk cues include possible unresolved objections, negative feedback mentions, at least two interactions mentioning delays in 30 days, and follow-up gaps over 14 days on open deals. A signal has `id`, `label`, `detail`, `category`, `severity`, `status`, `raised_at`, and `source_interaction_ids`. Keyword cues should be checked against the cited interactions.
 
@@ -32,7 +32,7 @@ A briefing returns `deal_id`, `generated_at`, `risk_level`, `customer_overview`,
 
 Q&A accepts a nonempty question of up to 2,000 characters. The response contains `deal_id`, `answer`, `evidence`, and `supporting_interaction_ids`. An unsupported question receives `The available records do not establish the answer.` with empty evidence arrays.
 
-Evidence and reference objects contain `interaction_id`, `quote`, `date`, and `type`. The model selects historical excerpts. The backend checks quote text and IDs against the original records sent in the request context. Suggestions are advice. Context includes up to 20 recent interactions within a 60,000-byte interaction-content budget.
+Evidence and reference objects contain `interaction_id`, `quote`, `date`, and `type`. The model selects historical excerpts. The backend checks quote text and IDs against the original records sent in the request context. Suggestions are advice. The context includes up to 20 original interactions within a 60,000-byte interaction-content budget. When configured, Hindsight can prioritize relevant originals from the same deal alongside recent records.
 
 ## Errors and configuration
 
