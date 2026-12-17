@@ -1,0 +1,67 @@
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
+
+from .config import Settings
+from .database import Database
+from .routes import ai, dashboard, deals, interactions
+from .services.llm_service import AIUnavailable, InvalidAIResponse, LLMService
+
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        database = Database(settings)
+        try:
+            database.initialize()
+            app.state.database = database
+            app.state.llm = LLMService(settings)
+            try:
+                yield
+            finally:
+                app.state.llm.close()
+        finally:
+            database.engine.dispose()
+
+    api = FastAPI(title="DealMind API", lifespan=lifespan)
+    api.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.allowed_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Content-Type"],
+    )
+    api.include_router(deals.router, prefix="/api")
+    api.include_router(interactions.router, prefix="/api")
+    api.include_router(ai.router, prefix="/api")
+    api.include_router(dashboard.router, prefix="/api")
+
+    @api.get("/api/health", tags=["health"])
+    def health() -> dict[str, str]:
+        return {"status": "ok", "service": "DealMind API"}
+
+    @api.exception_handler(SQLAlchemyError)
+    async def database_error(_request: Request, error: SQLAlchemyError) -> JSONResponse:
+        logger.error("Database request failed (%s)", type(error).__name__)
+        return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+
+    @api.exception_handler(AIUnavailable)
+    async def ai_unavailable(_request: Request, error: AIUnavailable) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(error)})
+
+    @api.exception_handler(InvalidAIResponse)
+    async def invalid_ai_response(_request: Request, _error: InvalidAIResponse) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": "AI returned invalid evidence"})
+
+    return api
+
+
+app = create_app()

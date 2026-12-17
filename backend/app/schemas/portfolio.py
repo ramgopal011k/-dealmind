@@ -1,0 +1,69 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, field_serializer
+
+from .deal import Deal
+from .interaction import Interaction
+
+
+class Signal(BaseModel):
+    id: str
+    label: str
+    detail: str
+    category: str
+    severity: Literal["medium", "high"]
+    status: Literal["open"] = "open"
+    raised_at: datetime
+    source_interaction_ids: list[str]
+
+
+class DealSummary(Deal):
+    currency: Literal["INR"] = "INR"
+    recorded_status: str
+    last_interaction_at: datetime | None
+    interaction_count: int
+    open_concerns: int
+    open_objections: int
+    risk_level: Literal["Low", "Medium", "High"]
+
+
+class DealDetail(DealSummary):
+    interactions: list[Interaction]
+    concerns: list[Signal]
+    objections: list[Signal]
+    risks: list[Signal]
+
+
+class RecentInteraction(Interaction):
+    company_name: str
+
+
+class DashboardMetrics(BaseModel):
+    total_deals: int
+    pipeline_value: Decimal
+    at_risk_deals: int
+    recent_activity: int
+    won_value: Decimal
+
+    @field_serializer("pipeline_value", "won_value", when_used="json")
+    def serialize_values(self, value: Decimal) -> float:
+        return float(value)
+
+
+class PipelineStage(BaseModel):
+    stage: str
+    count: int
+    value: Decimal
+
+    @field_serializer("value", when_used="json")
+    def serialize_value(self, value: Decimal) -> float:
+        return float(value)
+
+
+class Dashboard(BaseModel):
+    metrics: DashboardMetrics
+    deals: list[DealSummary]
+    interactions: list[RecentInteraction]
+    pipeline: list[PipelineStage]
