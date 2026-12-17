@@ -13,7 +13,7 @@ import {
 import { useConnection } from '../lib/useConnection'
 import { resetDemoData } from '../services/demo'
 import { cx } from '../lib/format'
-import { Badge, Field, SectionCard, Spinner, useToast } from '../components/primitives'
+import { Badge, SectionCard, Spinner, useToast } from '../components/primitives'
 
 function Row({ label, value, mono = false }) {
   return (

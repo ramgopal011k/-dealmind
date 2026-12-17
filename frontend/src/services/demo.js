@@ -668,12 +668,12 @@ export const demo = {
       stage: body.stage || 'Discovery',
       status: body.status || 'New',
       owner: body.owner || 'Rhea Kapoor',
-      industry: body.industry || 'Unspecified',
-      location: '—',
-      employees: '—',
+      industry: body.industry || '',
+      location: '',
+      employees: '',
       createdAt: new Date().toISOString(),
       healthScore: 60,
-      summary: body.summary || 'Newly created deal. No interactions captured yet.',
+      summary: body.summary || '',
     }
     db.deals.unshift(deal)
     save(db)
@@ -745,7 +745,6 @@ export const demo = {
 /* --------------------------------------------------------------- briefing */
 
 const recommendationFor = (concern, deal) => {
-  const who = deal.owner
   switch (concern.category) {
     case 'security':
       return 'Walk in with the SOC 2 Type II report, ISO 27001 certificate and the latest pen-test summary. Send the same pack to Sandeep 24 hours before the call so legal can start in parallel.'
@@ -772,8 +771,11 @@ function buildBriefing(deal, db) {
 
   const spanDays = first ? Math.round((Date.now() - new Date(first.date)) / 864e5) : 0
 
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const industryKnown =
+    deal.industry && !['unspecified', '—', '-', ''].includes(String(deal.industry).toLowerCase())
   const overview = interactions.length
-    ? `${deal.company} is a ${deal.industry.toLowerCase()} account in ${deal.stage} stage worth ${money(deal.value)}, owned by ${deal.owner}. ${interactions.length} interactions are on record over ${spanDays} days. The most recent signal is from ${new Date(interactions[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}: ${interactions[0].title.toLowerCase()}.`
+    ? `${deal.company} is ${industryKnown ? `a ${deal.industry.toLowerCase()} account` : 'an account'} in ${deal.stage} stage worth ${money(deal.value)}, owned by ${deal.owner}. ${plural(interactions.length, 'interaction')} are on record over ${plural(Math.max(spanDays, 1), 'day')}. The most recent signal is from ${new Date(interactions[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}: ${interactions[0].title}.`
     : `${deal.company} is a new ${deal.stage} opportunity worth ${money(deal.value)}. No interactions have been captured yet, so this briefing is based on deal metadata only.`
 
   const developments = recent.map((i) => `${i.title} — ${i.content.split('. ')[0]}.`)
@@ -815,9 +817,11 @@ function buildBriefing(deal, db) {
     generatedAt: new Date().toISOString(),
     riskLevel,
     headline:
-      deal.status === 'At Risk'
-        ? `${deal.company} is at risk: ${openObjections.length} open objection${openObjections.length === 1 ? '' : 's'} and ${concerns.length} tracked concern${concerns.length === 1 ? '' : 's'}.`
-        : `${deal.company} is in ${deal.stage.toLowerCase()} with ${openObjections.length} open objection${openObjections.length === 1 ? '' : 's'}.`,
+      openObjections.length || concerns.length
+        ? deal.status === 'At Risk'
+          ? `${deal.company} is at risk: ${plural(openObjections.length, 'open objection')} and ${plural(concerns.length, 'tracked concern')}.`
+          : `${deal.company} is in ${deal.stage.toLowerCase()} with ${plural(openObjections.length, 'open objection')}.`
+        : `${deal.company} has no captured objections or concerns yet — log the next interaction to ground this briefing.`,
     customerOverview: overview,
     previousConcerns: concerns.map((c) => ({
       id: c.id,
@@ -855,9 +859,14 @@ const INTENTS = [
     build: (deal, hits, concerns, objections) => {
       const c = concerns.filter((x) => x.category === 'security' || x.category === 'compliance')
       if (!c.length && !hits.length) return null
+      const openSecurity = (objections ?? []).some(
+        (o) => o.status === 'open' && /soc|iso|security|compliance|pen.?test/i.test(o.label),
+      )
       return {
-        text: `${deal.company} raised security and compliance as the gating item. ${c.map((x) => x.detail).join(' ')} ${
-          objections.some((o) => /soc|iso|security/i.test(o.label))
+        text: `${deal.company} raised security and compliance as the gating item. ${
+          c.length ? c.map((x) => x.detail).join(' ') : `In ${hits[0].id} they said: “${hits[0].content.split('. ').slice(0, 2).join('. ')}.”`
+        } ${
+          openSecurity
             ? 'Their legal team will not start review until that evidence lands, so treat it as a hard blocker rather than a nice-to-have.'
             : ''
         }`.trim(),
@@ -867,14 +876,29 @@ const INTENTS = [
   {
     id: 'postponement',
     match: /postpon|delay|budget|freez|why.*(late|slow)|q1|defer/i,
-    build: (deal, hits, concerns, objections) => {
+    build: (deal, hits, concerns) => {
       const c = concerns.find((x) => x.category === 'budget')
       const quote = hits.find((h) => /budget|postpon|frozen/i.test(h.content))
       if (!c && !quote) return null
       return {
-        text: `The purchase was postponed because ${c ? c.detail.toLowerCase() : 'the buyer froze new vendor spend'}. ${
-          quote ? `In ${quote.id} the buyer said: “${quote.content.split('. ')[0]}.”` : ''
+        text: `The purchase was postponed because ${c ? c.detail : 'the buyer froze new vendor spend.'} ${
+          quote ? `In ${quote.id} the buyer said: “${quote.content.split('. ').slice(0, 2).join('. ')}.”` : ''
         } A 10-seat pilot funded from the existing budget is the only path that can move this quarter.`.trim(),
+      }
+    },
+  },
+  {
+    id: 'pilot',
+    match: /pilot|smallest|carve|trial|roi|cheapest|start small/i,
+    build: (deal, hits, concerns) => {
+      const pilotNotes = hits.filter((h) => /pilot|10-seat|roi/i.test(h.content))
+      const budget = concerns.find((x) => x.category === 'budget')
+      if (!pilotNotes.length && !budget) return null
+      const lead = pilotNotes[0]
+      return {
+        text: `A 10-seat pilot is the smallest thing ${deal.company} can approve from the existing budget without waiting for the Q1 FY27 cycle.${
+          lead ? ` In ${lead.id}: “${lead.content.split('. ').slice(0, 2).join('. ')}.”` : ''
+        } ${budget ? `It directly addresses the “${budget.label}” concern.` : ''} Bring a fixed 6-week scope and an ROI model to the next call.`,
       }
     },
   },
@@ -894,7 +918,7 @@ const INTENTS = [
   {
     id: 'next-meeting',
     match: /next meeting|prepare|agenda|tomorrow|discuss|open with|brief/i,
-    build: (deal, hits, concerns, objections) => {
+    build: (deal, hits, concerns) => {
       const top = [...concerns].sort((a, b) => sev(b.severity) - sev(a.severity))[0]
       if (!top) return null
       return {
@@ -904,12 +928,20 @@ const INTENTS = [
   },
   {
     id: 'champion',
-    match: /champion|sponsor|who.*(decide|sign|own)|stakeholder|contact/i,
-    build: (deal, hits) => {
-      const people = [...new Set(hits.flatMap((h) => (h.content.match(/[A-Z][a-z]+ [A-Z][a-z]+/g) || [])))]
-      if (!people.length) return null
+    match: /champion|sponsor|stakeholder|contact|who.*(decide|sign|own|involved)/i,
+    build: (deal, hits, concerns, objections) => {
+      const roleSuffix = /\b(Lead|Team|Manager|Director|Officer|Executive|Engineering|Review|Model|Success|Head|Desk|Ops)\b/
+      const fromNotes = hits
+        .flatMap((h) => h.content.match(/[A-Z][a-z]+ [A-Z][a-z]+/g) || [])
+        .filter((n) => !roleSuffix.test(n))
+      const fromObjections = (objections ?? [])
+        .map((o) => o.owner)
+        .filter((n) => n && /^[A-Z][a-z]+(?: [A-Z][a-z]+)+$/.test(n))
+      const people = [...new Set([...fromNotes, ...fromObjections])].filter((n) => n !== deal.owner)
+      const champion = concerns.find((c) => c.category === 'champion')
+      if (!people.length && !champion) return null
       return {
-        text: `The people on record for ${deal.company}: ${people.slice(0, 5).join(', ')}. The account owner is ${deal.owner}. Confirm who holds budget authority before the next call — that is the gap that most often stalls a deal at this stage.`,
+        text: `The people on record for ${deal.company}: ${people.length ? people.slice(0, 6).join(', ') + '. ' : ''}Your account owner is ${deal.owner}.${champion ? ` Champion signal: ${champion.detail}` : ''} Confirm who holds budget authority before the next call — that is the gap that most often stalls a deal at this stage.`,
       }
     },
   },
@@ -941,14 +973,16 @@ function answerQuestion(deal, db, question) {
     .sort((a, b) => b.score - a.score)
 
   const hits = scored.filter((s) => s.score > 0).map((s) => s.i).slice(0, 3)
+  const context = hits.length ? hits : interactions.slice(0, 8)
+  const evidenceFor = hits.length ? hits : interactions.slice(0, 2)
 
   for (const intent of INTENTS) {
     if (!intent.match.test(question)) continue
-    const built = intent.build(deal, hits, concerns, objections)
+    const built = intent.build(deal, context, concerns, objections)
     if (built) {
       return {
         answer: built.text,
-        evidence: (hits.length ? hits : interactions.slice(0, 2)).map((i) => ({
+        evidence: evidenceFor.map((i) => ({
           interactionId: i.id,
           date: i.date,
           type: i.type,

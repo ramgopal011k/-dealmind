@@ -211,7 +211,7 @@ export default function Deals() {
     setParams(next, { replace: true })
   }
 
-  const deals = data ?? []
+  const deals = useMemo(() => data ?? [], [data])
   const loading = loadStatus === 'loading' && !data
   const failed = loadStatus === 'error'
 
@@ -293,7 +293,7 @@ export default function Deals() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search company, owner or industry"
-              aria-label="Search deals"
+              aria-label="Search deals list"
               className="h-8 w-full rounded-md border border-line bg-[#0a0c0e] pr-7 pl-8 text-[12px] text-ink placeholder:text-ink-3 hover:border-line-2 focus:border-[#3b3a7a] focus:outline-none"
             />
             {search && (

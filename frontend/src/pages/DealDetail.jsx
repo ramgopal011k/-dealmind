@@ -279,8 +279,9 @@ export default function DealDetail() {
   const objections = deal.objections ?? []
   const openObjections = objections.filter((o) => o.status === 'open').length
   const synced = interactions.filter((i) => i.memoryStatus === 'synced').length
-  const health = deal.healthScore ?? 0
-  const healthTone = health >= 70 ? 'bg-good' : health >= 45 ? 'bg-warn' : 'bg-bad'
+  const health = deal.healthScore
+  const healthKnown = typeof health === 'number'
+  const healthTone = healthKnown ? (health >= 70 ? 'bg-good' : health >= 45 ? 'bg-warn' : 'bg-bad') : 'bg-ink-3'
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-3">
@@ -373,12 +374,12 @@ export default function DealDetail() {
               <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[#1a1e23]">
                 <div
                   className={cx('h-full rounded-full', healthTone)}
-                  style={{ width: `${Math.min(100, Math.max(4, health))}%` }}
+                  style={{ width: `${healthKnown ? Math.min(100, Math.max(4, health)) : 0}%` }}
                 />
               </div>
-              <span className="num text-[12px] font-medium text-ink">{health || '—'}</span>
+              <span className="num text-[12px] font-medium text-ink">{healthKnown ? health : '—'}</span>
             </div>
-            <p className="mt-0.5 text-[10px] text-ink-3">of 100</p>
+            <p className="mt-0.5 text-[10px] text-ink-3">{healthKnown ? 'of 100' : 'not scored yet'}</p>
           </div>
           <Stat label="Interactions" value={interactions.length} hint={`${synced} synced to memory`} />
           <Stat
