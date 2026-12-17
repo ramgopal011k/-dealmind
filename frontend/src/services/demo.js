@@ -1,0 +1,982 @@
+/**
+ * Demo data + a local "AI" engine.
+ *
+ * Used only when the backend API is unreachable. Everything the UI shows from
+ * this file is clearly labelled as demo data in the interface. Mutations
+ * (create deal, add interaction) persist to localStorage so the demo survives
+ * a refresh.
+ */
+
+const STORAGE_KEY = 'dealmind.demo.v3'
+
+const iso = (daysAgo, hour = 10, minute = 0) => {
+  const d = new Date()
+  d.setDate(d.getDate() - daysAgo)
+  d.setHours(hour, minute, 0, 0)
+  return d.toISOString()
+}
+
+const money = (value) =>
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(value)
+
+const seed = () => ({
+  deals: [
+    {
+      id: 'deal-acme',
+      company: 'Acme Technologies',
+      value: 1500000,
+      currency: 'INR',
+      stage: 'Proposal',
+      status: 'At Risk',
+      owner: 'Rhea Kapoor',
+      industry: 'Enterprise SaaS',
+      location: 'Bengaluru, IN',
+      employees: '480 employees',
+      website: 'acmetech.in',
+      createdAt: iso(64),
+      healthScore: 42,
+      summary:
+        'Security review and a Q1 budget freeze are holding up a ₹15,00,000 proposal. Champion is warm but procurement will not move without compliance evidence.',
+    },
+    {
+      id: 'deal-northwind',
+      company: 'Northwind Logistics',
+      value: 2250000,
+      currency: 'INR',
+      stage: 'Negotiation',
+      status: 'On Track',
+      owner: 'Rhea Kapoor',
+      industry: 'Logistics',
+      location: 'Pune, IN',
+      employees: '1,900 employees',
+      website: 'northwind.co.in',
+      createdAt: iso(88),
+      healthScore: 78,
+      summary:
+        'Legal is reviewing redlines. Multi-year term agreed verbally; waiting on a signature from the CFO.',
+    },
+    {
+      id: 'deal-vertex',
+      company: 'Vertex Health',
+      value: 980000,
+      currency: 'INR',
+      stage: 'Discovery',
+      status: 'At Risk',
+      owner: 'Arjun Mehta',
+      industry: 'Healthcare',
+      location: 'Hyderabad, IN',
+      employees: '620 employees',
+      website: 'vertexhealth.in',
+      createdAt: iso(31),
+      healthScore: 34,
+      summary:
+        'Original champion moved teams. No active executive sponsor and the security questionnaire is unanswered.',
+    },
+    {
+      id: 'deal-lumen',
+      company: 'Lumen Retail Group',
+      value: 3100000,
+      currency: 'INR',
+      stage: 'Negotiation',
+      status: 'On Track',
+      owner: 'Rhea Kapoor',
+      industry: 'Retail',
+      location: 'Mumbai, IN',
+      employees: '6,400 employees',
+      website: 'lumenretail.com',
+      createdAt: iso(102),
+      healthScore: 84,
+      summary:
+        'Pilot converted 3 of 5 regional teams. Commercials agreed in principle; rollout sequencing is the last open item.',
+    },
+    {
+      id: 'deal-kestrel',
+      company: 'Kestrel Financial',
+      value: 1840000,
+      currency: 'INR',
+      stage: 'Proposal',
+      status: 'Stalled',
+      owner: 'Dev Sharma',
+      industry: 'Financial Services',
+      location: 'Gurugram, IN',
+      employees: '2,300 employees',
+      website: 'kestrelfin.com',
+      createdAt: iso(57),
+      healthScore: 51,
+      summary:
+        'Proposal sent three weeks ago, no response. Buying committee asked for a data-processing agreement and went quiet.',
+    },
+    {
+      id: 'deal-halcyon',
+      company: 'Halcyon Energy',
+      value: 1275000,
+      currency: 'INR',
+      stage: 'Proposal',
+      status: 'At Risk',
+      owner: 'Arjun Mehta',
+      industry: 'Energy',
+      location: 'Ahmedabad, IN',
+      employees: '3,100 employees',
+      website: 'halcyonenergy.in',
+      createdAt: iso(46),
+      healthScore: 46,
+      summary:
+        'Compressed renewal cycle. Buyer wants a per-site price but the proposal is seat-based.',
+    },
+    {
+      id: 'deal-orbit',
+      company: 'Orbit Manufacturing',
+      value: 650000,
+      currency: 'INR',
+      stage: 'Closed Won',
+      status: 'Won',
+      owner: 'Dev Sharma',
+      industry: 'Manufacturing',
+      location: 'Coimbatore, IN',
+      employees: '840 employees',
+      website: 'orbitmfg.in',
+      createdAt: iso(74),
+      healthScore: 92,
+      summary: 'Signed 12-month contract. Onboarding starts next week.',
+    },
+    {
+      id: 'deal-saffron',
+      company: 'Saffron Media',
+      value: 420000,
+      currency: 'INR',
+      stage: 'Discovery',
+      status: 'New',
+      owner: 'Dev Sharma',
+      industry: 'Media',
+      location: 'New Delhi, IN',
+      employees: '210 employees',
+      website: 'saffronmedia.in',
+      createdAt: iso(9),
+      healthScore: 60,
+      summary: 'Inbound from a webinar. First discovery call booked for next week.',
+    },
+  ],
+
+  interactions: [
+    {
+      id: 'INT-1041',
+      dealId: 'deal-acme',
+      type: 'call',
+      date: iso(50, 11),
+      duration: 42,
+      author: 'Rhea Kapoor',
+      title: 'Discovery call — Priya Nair, Sandeep Rao',
+      content:
+        'Priya Nair (VP Engineering) and Sandeep Rao (Security Lead) walked through the current renewal process. 60 engineers, renewals tracked in spreadsheets; three renewals were missed last quarter. Priya wants a single view of renewal risk and an owner for every account. Sandeep joined late and asked whether customer data ever leaves our environment.',
+      memoryStatus: 'synced',
+      tags: ['discovery', 'security'],
+    },
+    {
+      id: 'INT-1042',
+      dealId: 'deal-acme',
+      type: 'email',
+      date: iso(41, 16),
+      author: 'Rhea Kapoor',
+      title: 'Security questionnaire (SIG Lite) received',
+      content:
+        'Sandeep sent back the SIG Lite questionnaire. Two hard requirements: data residency must be in India (Mumbai region), and we must provide SOC 2 Type II plus ISO 27001 evidence before their legal review. He also asked for the latest third-party penetration test summary and the sub-processor list.',
+      memoryStatus: 'synced',
+      tags: ['security', 'compliance'],
+    },
+    {
+      id: 'INT-1043',
+      dealId: 'deal-acme',
+      type: 'meeting',
+      date: iso(33, 15),
+      duration: 35,
+      author: 'Rhea Kapoor',
+      title: 'Solution demo — procurement joined',
+      content:
+        'Demoed renewal risk scoring and the account timeline. Priya reacted well to the risk score. Procurement (Nikhil Shetty) asked for a 12-month termination-for-convenience clause and said any AI feature that trains on their data is a blocker. We confirmed no training on customer data.',
+      memoryStatus: 'synced',
+      tags: ['demo', 'procurement', 'legal'],
+    },
+    {
+      id: 'INT-1044',
+      dealId: 'deal-acme',
+      type: 'note',
+      date: iso(26, 9),
+      author: 'Rhea Kapoor',
+      title: 'Security review stalled',
+      content:
+        'Followed up with Sandeep. Legal will not start review until the pen-test summary and DPA redlines are in his inbox. He is the single gate for compliance sign-off — no workaround. DPA redlines still with our legal team.',
+      memoryStatus: 'synced',
+      tags: ['security', 'blocker'],
+    },
+    {
+      id: 'INT-1045',
+      dealId: 'deal-acme',
+      type: 'call',
+      date: iso(15, 17),
+      duration: 18,
+      author: 'Rhea Kapoor',
+      title: 'Priya: purchase postponed to Q1 FY27',
+      content:
+        'Priya called to say new vendor spend is frozen until the Q1 FY27 budget is approved in February. She wants to revisit the purchase then but does not want to lose the evaluation. She asked whether a small pilot could be carved out of the current budget.',
+      memoryStatus: 'synced',
+      tags: ['budget', 'postponement'],
+    },
+    {
+      id: 'INT-1046',
+      dealId: 'deal-acme',
+      type: 'email',
+      date: iso(6, 12),
+      author: 'Rhea Kapoor',
+      title: 'Champion confirms a 10-seat pilot path',
+      content:
+        'Priya confirmed a 10-seat pilot could be approved from the existing budget if we can show a 6-week ROI model and a fixed scope. She needs the one-pager before her 18 Dec budget review with the CFO.',
+      memoryStatus: 'pending',
+      tags: ['pilot', 'champion', 'budget'],
+    },
+    {
+      id: 'INT-1047',
+      dealId: 'deal-acme',
+      type: 'note',
+      date: iso(2, 18),
+      author: 'Rhea Kapoor',
+      title: 'Internal — Q4 board coverage',
+      content:
+        'CFO wants pipeline coverage for the Q4 board deck. Acme is the only path to keeping this logo this quarter. If the pilot does not start in December it slips to FY27 and coverage drops below 3x.',
+      memoryStatus: 'failed',
+      tags: ['internal', 'forecast'],
+    },
+
+    {
+      id: 'INT-2011',
+      dealId: 'deal-northwind',
+      type: 'meeting',
+      date: iso(12, 14),
+      duration: 50,
+      author: 'Rhea Kapoor',
+      title: 'Redline review with legal',
+      content:
+        'Northwind legal accepted the liability cap and the 3-year term. Two open points: payment terms (they want net-60) and a mutual audit right. CFO sign-off expected after the redlines return.',
+      memoryStatus: 'synced',
+      tags: ['legal', 'negotiation'],
+    },
+    {
+      id: 'INT-2012',
+      dealId: 'deal-northwind',
+      type: 'email',
+      date: iso(4, 10),
+      author: 'Rhea Kapoor',
+      title: 'Redlines v3 sent',
+      content:
+        'Sent redlines v3 with net-45 and a capped audit right. Asked for a signature date before the quarter closes.',
+      memoryStatus: 'synced',
+      tags: ['legal'],
+    },
+    {
+      id: 'INT-2021',
+      dealId: 'deal-vertex',
+      type: 'call',
+      date: iso(22, 11),
+      duration: 26,
+      author: 'Arjun Mehta',
+      title: 'Discovery — Dr. Iyer, Head of Ops',
+      content:
+        'Vertex wants renewal visibility across 9 clinics. Dr. Iyer is the sponsor but has no budget authority. Security questionnaire was promised two weeks ago and has not arrived.',
+      memoryStatus: 'synced',
+      tags: ['discovery'],
+    },
+    {
+      id: 'INT-2022',
+      dealId: 'deal-vertex',
+      type: 'note',
+      date: iso(8, 16),
+      author: 'Arjun Mehta',
+      title: 'Champion changed teams',
+      content:
+        'Dr. Iyer moved to a regional role. No replacement sponsor identified. Two follow-ups unanswered.',
+      memoryStatus: 'pending',
+      tags: ['champion', 'risk'],
+    },
+    {
+      id: 'INT-2031',
+      dealId: 'deal-lumen',
+      type: 'meeting',
+      date: iso(9, 13),
+      duration: 45,
+      author: 'Rhea Kapoor',
+      title: 'Pilot readout — 3 of 5 regions',
+      content:
+        'Pilot readout: 3 of 5 regional teams hit the adoption target. Lumen wants the remaining two regions in phase two. Commercials agreed at ₹31,00,000 for 18 months.',
+      memoryStatus: 'synced',
+      tags: ['pilot', 'commercial'],
+    },
+    {
+      id: 'INT-2032',
+      dealId: 'deal-lumen',
+      type: 'email',
+      date: iso(3, 9),
+      author: 'Rhea Kapoor',
+      title: 'Rollout sequencing options',
+      content:
+        'Sent two rollout options. They prefer starting with the two underperforming regions to prove the fix before full rollout.',
+      memoryStatus: 'synced',
+      tags: ['rollout'],
+    },
+    {
+      id: 'INT-2041',
+      dealId: 'deal-kestrel',
+      type: 'email',
+      date: iso(24, 15),
+      author: 'Dev Sharma',
+      title: 'Proposal sent — no response',
+      content:
+        'Proposal sent to the buying committee. They asked for a data-processing agreement and then went quiet. Two chasers sent.',
+      memoryStatus: 'synced',
+      tags: ['proposal', 'silence'],
+    },
+    {
+      id: 'INT-2042',
+      dealId: 'deal-kestrel',
+      type: 'note',
+      date: iso(11, 17),
+      author: 'Dev Sharma',
+      title: 'Compliance wants a DPA annex',
+      content:
+        'Their compliance team needs a DPA annex covering data retention and sub-processors. We have the standard DPA but not the annex.',
+      memoryStatus: 'pending',
+      tags: ['compliance'],
+    },
+    {
+      id: 'INT-2051',
+      dealId: 'deal-halcyon',
+      type: 'meeting',
+      date: iso(14, 10),
+      duration: 30,
+      author: 'Arjun Mehta',
+      title: 'Pricing review — per-site model requested',
+      content:
+        'Halcyon runs 14 sites and wants a per-site price, not per-seat. Their renewal window closes in 3 weeks. Procurement will compare against their incumbent.',
+      memoryStatus: 'synced',
+      tags: ['pricing', 'procurement'],
+    },
+    {
+      id: 'INT-2061',
+      dealId: 'deal-orbit',
+      type: 'note',
+      date: iso(21, 12),
+      author: 'Dev Sharma',
+      title: 'Contract signed',
+      content:
+        '12-month contract signed for ₹6,50,000. Kickoff scheduled. Reference call agreed for next quarter.',
+      memoryStatus: 'synced',
+      tags: ['closed-won'],
+    },
+    {
+      id: 'INT-2071',
+      dealId: 'deal-saffron',
+      type: 'email',
+      date: iso(9, 14),
+      author: 'Dev Sharma',
+      title: 'Inbound from webinar',
+      content:
+        'Saffron Media requested a demo after the renewal-risk webinar. 210 employees, 40 sales seats. Discovery call booked.',
+      memoryStatus: 'synced',
+      tags: ['inbound'],
+    },
+  ],
+
+  concerns: [
+    {
+      id: 'con-acme-1',
+      dealId: 'deal-acme',
+      label: 'Security & compliance sign-off',
+      detail:
+        'Sandeep Rao requires SOC 2 Type II, ISO 27001 and the latest pen-test summary before legal review starts.',
+      category: 'security',
+      severity: 'critical',
+      status: 'open',
+      raisedAt: iso(41),
+      sourceInteractionIds: ['INT-1042', 'INT-1044'],
+    },
+    {
+      id: 'con-acme-2',
+      dealId: 'deal-acme',
+      label: 'Data residency in India',
+      detail: 'Customer data must stay in the Mumbai region; no offshore processing.',
+      category: 'security',
+      severity: 'high',
+      status: 'open',
+      raisedAt: iso(41),
+      sourceInteractionIds: ['INT-1042'],
+    },
+    {
+      id: 'con-acme-3',
+      dealId: 'deal-acme',
+      label: 'Budget frozen until Q1 FY27',
+      detail:
+        'New vendor spend is frozen until February. A 10-seat pilot can be carved out of the existing budget.',
+      category: 'budget',
+      severity: 'critical',
+      status: 'open',
+      raisedAt: iso(15),
+      sourceInteractionIds: ['INT-1045', 'INT-1046'],
+    },
+    {
+      id: 'con-acme-4',
+      dealId: 'deal-acme',
+      label: 'Procurement contract terms',
+      detail: 'Nikhil Shetty wants a 12-month termination-for-convenience clause.',
+      category: 'commercial',
+      severity: 'medium',
+      status: 'open',
+      raisedAt: iso(33),
+      sourceInteractionIds: ['INT-1043'],
+    },
+    {
+      id: 'con-vertex-1',
+      dealId: 'deal-vertex',
+      label: 'No executive sponsor',
+      detail: 'Original champion moved teams; no replacement with budget authority identified.',
+      category: 'champion',
+      severity: 'critical',
+      status: 'open',
+      raisedAt: iso(8),
+      sourceInteractionIds: ['INT-2022'],
+    },
+    {
+      id: 'con-kestrel-1',
+      dealId: 'deal-kestrel',
+      label: 'DPA annex outstanding',
+      detail: 'Compliance needs a retention and sub-processor annex; silence for 3 weeks.',
+      category: 'compliance',
+      severity: 'high',
+      status: 'open',
+      raisedAt: iso(11),
+      sourceInteractionIds: ['INT-2042'],
+    },
+    {
+      id: 'con-halcyon-1',
+      dealId: 'deal-halcyon',
+      label: 'Per-site pricing requested',
+      detail: 'Buyer wants a per-site price across 14 sites instead of per-seat licensing.',
+      category: 'commercial',
+      severity: 'high',
+      status: 'open',
+      raisedAt: iso(14),
+      sourceInteractionIds: ['INT-2051'],
+    },
+    {
+      id: 'con-northwind-1',
+      dealId: 'deal-northwind',
+      label: 'Payment terms net-60',
+      detail: 'Legal asked for net-60; we proposed net-45.',
+      category: 'commercial',
+      severity: 'low',
+      status: 'open',
+      raisedAt: iso(12),
+      sourceInteractionIds: ['INT-2011', 'INT-2012'],
+    },
+  ],
+
+  objections: [
+    {
+      id: 'obj-acme-1',
+      dealId: 'deal-acme',
+      label: 'No legal review without SOC 2 Type II + ISO 27001 evidence',
+      status: 'open',
+      raisedAt: iso(41),
+      owner: 'Rhea Kapoor',
+      sourceInteractionIds: ['INT-1042', 'INT-1044'],
+    },
+    {
+      id: 'obj-acme-2',
+      dealId: 'deal-acme',
+      label: 'Needs 12-month termination for convenience',
+      status: 'open',
+      raisedAt: iso(33),
+      owner: 'Legal',
+      sourceInteractionIds: ['INT-1043'],
+    },
+    {
+      id: 'obj-acme-3',
+      dealId: 'deal-acme',
+      label: 'Will not approve spend while vendor budget is frozen',
+      status: 'open',
+      raisedAt: iso(15),
+      owner: 'Priya Nair',
+      sourceInteractionIds: ['INT-1045'],
+    },
+    {
+      id: 'obj-acme-4',
+      dealId: 'deal-acme',
+      label: 'No AI training on customer data',
+      status: 'resolved',
+      raisedAt: iso(33),
+      resolvedAt: iso(33),
+      owner: 'Rhea Kapoor',
+      sourceInteractionIds: ['INT-1043'],
+    },
+    {
+      id: 'obj-vertex-1',
+      dealId: 'deal-vertex',
+      label: 'Security questionnaire not returned',
+      status: 'open',
+      raisedAt: iso(22),
+      owner: 'Arjun Mehta',
+      sourceInteractionIds: ['INT-2021'],
+    },
+    {
+      id: 'obj-halcyon-1',
+      dealId: 'deal-halcyon',
+      label: 'Seat-based pricing does not fit a 14-site estate',
+      status: 'open',
+      raisedAt: iso(14),
+      owner: 'Arjun Mehta',
+      sourceInteractionIds: ['INT-2051'],
+    },
+    {
+      id: 'obj-kestrel-1',
+      dealId: 'deal-kestrel',
+      label: 'DPA annex must be signed before committee review',
+      status: 'open',
+      raisedAt: iso(11),
+      owner: 'Dev Sharma',
+      sourceInteractionIds: ['INT-2042'],
+    },
+  ],
+})
+
+/* ------------------------------------------------------------------ store */
+
+let cache = null
+
+function load() {
+  if (cache) return cache
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      cache = JSON.parse(raw)
+      return cache
+    }
+  } catch {
+    /* ignore corrupt storage */
+  }
+  cache = seed()
+  save(cache)
+  return cache
+}
+
+function save(next) {
+  cache = next
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  } catch {
+    /* storage may be unavailable — demo still works in memory */
+  }
+}
+
+export function resetDemoData() {
+  cache = seed()
+  save(cache)
+}
+
+const delay = (ms = 260) => new Promise((r) => setTimeout(r, ms))
+const uid = (prefix) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`
+
+const byDateDesc = (a, b) => new Date(b.date) - new Date(a.date)
+
+function dealWithMeta(deal, db) {
+  const interactions = db.interactions.filter((i) => i.dealId === deal.id).sort(byDateDesc)
+  return {
+    ...deal,
+    lastInteractionAt: interactions[0]?.date ?? deal.createdAt,
+    interactionCount: interactions.length,
+    openObjections: db.objections.filter((o) => o.dealId === deal.id && o.status === 'open').length,
+    openConcerns: db.concerns.filter((c) => c.dealId === deal.id && c.status === 'open').length,
+  }
+}
+
+/* ---------------------------------------------------------------- queries */
+
+export const demo = {
+  async dashboard() {
+    await delay()
+    const db = load()
+    const deals = db.deals.map((d) => dealWithMeta(d, db))
+    const openDeals = deals.filter((d) => !['Closed Won', 'Closed Lost'].includes(d.stage))
+    const interactions = [...db.interactions].sort(byDateDesc)
+
+    const weekAgo = Date.now() - 7 * 864e5
+    return {
+      metrics: {
+        totalDeals: deals.length,
+        pipelineValue: openDeals.reduce((sum, d) => sum + d.value, 0),
+        atRiskDeals: deals.filter((d) => d.status === 'At Risk').length,
+        recentActivity: interactions.filter((i) => new Date(i.date).getTime() >= weekAgo).length,
+        wonValue: deals.filter((d) => d.stage === 'Closed Won').reduce((s, d) => s + d.value, 0),
+      },
+      deals: deals.sort((a, b) => new Date(b.lastInteractionAt) - new Date(a.lastInteractionAt)),
+      interactions: interactions.slice(0, 6).map((i) => ({
+        ...i,
+        company: deals.find((d) => d.id === i.dealId)?.company ?? 'Unknown',
+      })),
+      pipeline: ['Discovery', 'Proposal', 'Negotiation', 'Closed Won'].map((stage) => {
+        const items = deals.filter((d) => d.stage === stage)
+        return { stage, count: items.length, value: items.reduce((s, d) => s + d.value, 0) }
+      }),
+    }
+  },
+
+  async listDeals({ search = '' } = {}) {
+    await delay(180)
+    const db = load()
+    const q = search.trim().toLowerCase()
+    return db.deals
+      .map((d) => dealWithMeta(d, db))
+      .filter((d) => !q || d.company.toLowerCase().includes(q) || d.owner.toLowerCase().includes(q))
+      .sort((a, b) => new Date(b.lastInteractionAt) - new Date(a.lastInteractionAt))
+  },
+
+  async getDeal(id) {
+    await delay(200)
+    const db = load()
+    const deal = db.deals.find((d) => d.id === id)
+    if (!deal) {
+      const err = new Error('Deal not found')
+      err.status = 404
+      throw err
+    }
+    return {
+      ...dealWithMeta(deal, db),
+      interactions: db.interactions.filter((i) => i.dealId === id).sort(byDateDesc),
+      concerns: db.concerns.filter((c) => c.dealId === id),
+      objections: db.objections.filter((o) => o.dealId === id),
+    }
+  },
+
+  async createDeal(body) {
+    await delay(420)
+    const db = load()
+    const deal = {
+      id: uid('deal'),
+      company: body.company,
+      value: Number(body.value) || 0,
+      currency: 'INR',
+      stage: body.stage || 'Discovery',
+      status: body.status || 'New',
+      owner: body.owner || 'Rhea Kapoor',
+      industry: body.industry || 'Unspecified',
+      location: '—',
+      employees: '—',
+      createdAt: new Date().toISOString(),
+      healthScore: 60,
+      summary: body.summary || 'Newly created deal. No interactions captured yet.',
+    }
+    db.deals.unshift(deal)
+    save(db)
+    return dealWithMeta(deal, db)
+  },
+
+  async addInteraction(dealId, body) {
+    await delay(400)
+    const db = load()
+    const deal = db.deals.find((d) => d.id === dealId)
+    if (!deal) {
+      const err = new Error('Deal not found')
+      err.status = 404
+      throw err
+    }
+    const item = {
+      id: `INT-${Math.floor(3000 + Math.random() * 6000)}`,
+      dealId,
+      type: body.type || 'note',
+      date: body.date || new Date().toISOString(),
+      author: body.author || 'Rhea Kapoor',
+      title: body.title || 'Customer note',
+      content: body.content,
+      memoryStatus: 'pending',
+      tags: body.tags || [],
+    }
+    db.interactions.unshift(item)
+    save(db)
+    return item
+  },
+
+  async briefing(dealId) {
+    await delay(900)
+    const db = load()
+    const deal = db.deals.find((d) => d.id === dealId)
+    if (!deal) {
+      const err = new Error('Deal not found')
+      err.status = 404
+      throw err
+    }
+    return buildBriefing(deal, db)
+  },
+
+  async ask(dealId, question) {
+    await delay(700)
+    const db = load()
+    const deal = db.deals.find((d) => d.id === dealId)
+    if (!deal) {
+      const err = new Error('Deal not found')
+      err.status = 404
+      throw err
+    }
+    return answerQuestion(deal, db, question)
+  },
+
+  async intelligence() {
+    await delay(240)
+    const db = load()
+    const deals = db.deals.map((d) => dealWithMeta(d, db))
+    return {
+      deals,
+      concerns: db.concerns,
+      objections: db.objections,
+      interactions: [...db.interactions].sort(byDateDesc),
+    }
+  },
+}
+
+/* --------------------------------------------------------------- briefing */
+
+const recommendationFor = (concern, deal) => {
+  const who = deal.owner
+  switch (concern.category) {
+    case 'security':
+      return 'Walk in with the SOC 2 Type II report, ISO 27001 certificate and the latest pen-test summary. Send the same pack to Sandeep 24 hours before the call so legal can start in parallel.'
+    case 'budget':
+      return 'Reframe the ask as a 10-seat, fixed-scope pilot funded from the current budget, with a 6-week ROI model. Put the full rollout on the February agenda instead of the December one.'
+    case 'commercial':
+      return 'Bring two commercial options: a standard 12-month term and a 9-month term with a termination-for-convenience clause priced in. Let procurement choose rather than negotiate.'
+    case 'champion':
+      return 'Map a second sponsor before the next call. Ask the former champion for an introduction to the new operations lead and confirm who owns the budget.'
+    case 'compliance':
+      return 'Send the DPA annex with retention and sub-processor details. Offer a 30-minute compliance call to close it in one pass.'
+    default:
+      return `Confirm the next step in writing after the meeting and log it against the ${deal.company} timeline the same day.`
+  }
+}
+
+function buildBriefing(deal, db) {
+  const interactions = db.interactions.filter((i) => i.dealId === deal.id).sort(byDateDesc)
+  const concerns = db.concerns.filter((c) => c.dealId === deal.id)
+  const objections = db.objections.filter((o) => o.dealId === deal.id)
+  const openObjections = objections.filter((o) => o.status === 'open')
+  const recent = interactions.slice(0, 3)
+  const first = interactions[interactions.length - 1]
+
+  const spanDays = first ? Math.round((Date.now() - new Date(first.date)) / 864e5) : 0
+
+  const overview = interactions.length
+    ? `${deal.company} is a ${deal.industry.toLowerCase()} account in ${deal.stage} stage worth ${money(deal.value)}, owned by ${deal.owner}. ${interactions.length} interactions are on record over ${spanDays} days. The most recent signal is from ${new Date(interactions[0].date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}: ${interactions[0].title.toLowerCase()}.`
+    : `${deal.company} is a new ${deal.stage} opportunity worth ${money(deal.value)}. No interactions have been captured yet, so this briefing is based on deal metadata only.`
+
+  const developments = recent.map((i) => `${i.title} — ${i.content.split('. ')[0]}.`)
+
+  const suggestedQuestions = []
+  concerns.forEach((c) => {
+    if (c.category === 'security')
+      suggestedQuestions.push('What evidence does their security team still need?')
+    if (c.category === 'budget')
+      suggestedQuestions.push('What is the smallest pilot they can approve now?')
+    if (c.category === 'commercial')
+      suggestedQuestions.push('Which commercial terms are still unresolved?')
+    if (c.category === 'champion')
+      suggestedQuestions.push('Who is the active executive sponsor?')
+  })
+  suggestedQuestions.push(
+    'What should I open with in the next meeting?',
+    'What objections remain unresolved?',
+  )
+
+  const recommendations = []
+  ;[...concerns].sort((a, b) => sev(b.severity) - sev(a.severity)).forEach((c) => {
+    if (recommendations.length < 3) recommendations.push(recommendationFor(c, deal))
+  })
+  if (!recommendations.length)
+    recommendations.push(
+      'Capture the next interaction in DealMind so the briefing stays accurate, then confirm the buying committee and the decision date.',
+    )
+
+  const riskLevel =
+    deal.status === 'At Risk' || openObjections.length >= 2
+      ? 'High'
+      : deal.status === 'Stalled'
+        ? 'Medium'
+        : 'Low'
+
+  return {
+    dealId: deal.id,
+    generatedAt: new Date().toISOString(),
+    riskLevel,
+    headline:
+      deal.status === 'At Risk'
+        ? `${deal.company} is at risk: ${openObjections.length} open objection${openObjections.length === 1 ? '' : 's'} and ${concerns.length} tracked concern${concerns.length === 1 ? '' : 's'}.`
+        : `${deal.company} is in ${deal.stage.toLowerCase()} with ${openObjections.length} open objection${openObjections.length === 1 ? '' : 's'}.`,
+    customerOverview: overview,
+    previousConcerns: concerns.map((c) => ({
+      id: c.id,
+      label: c.label,
+      detail: c.detail,
+      severity: c.severity,
+      status: c.status,
+      sourceInteractionIds: c.sourceInteractionIds,
+    })),
+    recentDevelopments: developments,
+    unresolvedObjections: openObjections.map((o) => ({
+      id: o.id,
+      label: o.label,
+      sourceInteractionIds: o.sourceInteractionIds,
+    })),
+    suggestedQuestions: [...new Set(suggestedQuestions)].slice(0, 4),
+    recommendations,
+    references: recent.map((i) => ({
+      interactionId: i.id,
+      date: i.date,
+      type: i.type,
+      quote: i.content.split('. ').slice(0, 2).join('. '),
+    })),
+  }
+}
+
+const sev = (s) => ({ critical: 3, high: 2, medium: 1, low: 0 })[s] ?? 0
+
+/* --------------------------------------------------------------- Q&A engine */
+
+const INTENTS = [
+  {
+    id: 'security',
+    match: /security|compliance|soc|iso|pen.?test|dpa|residency|data/i,
+    build: (deal, hits, concerns, objections) => {
+      const c = concerns.filter((x) => x.category === 'security' || x.category === 'compliance')
+      if (!c.length && !hits.length) return null
+      return {
+        text: `${deal.company} raised security and compliance as the gating item. ${c.map((x) => x.detail).join(' ')} ${
+          objections.some((o) => /soc|iso|security/i.test(o.label))
+            ? 'Their legal team will not start review until that evidence lands, so treat it as a hard blocker rather than a nice-to-have.'
+            : ''
+        }`.trim(),
+      }
+    },
+  },
+  {
+    id: 'postponement',
+    match: /postpon|delay|budget|freez|why.*(late|slow)|q1|defer/i,
+    build: (deal, hits, concerns, objections) => {
+      const c = concerns.find((x) => x.category === 'budget')
+      const quote = hits.find((h) => /budget|postpon|frozen/i.test(h.content))
+      if (!c && !quote) return null
+      return {
+        text: `The purchase was postponed because ${c ? c.detail.toLowerCase() : 'the buyer froze new vendor spend'}. ${
+          quote ? `In ${quote.id} the buyer said: “${quote.content.split('. ')[0]}.”` : ''
+        } A 10-seat pilot funded from the existing budget is the only path that can move this quarter.`.trim(),
+      }
+    },
+  },
+  {
+    id: 'objections',
+    match: /objection|unresolved|blocker|pushback|concern|hold.*up|stopping/i,
+    build: (deal, hits, concerns, objections) => {
+      const open = objections.filter((o) => o.status === 'open')
+      if (!open.length) return null
+      return {
+        text: `${open.length} objection${open.length === 1 ? '' : 's'} remain open on ${deal.company}:\n${open
+          .map((o) => `• ${o.label}`)
+          .join('\n')}\nThe security evidence request is the one that blocks everything else.`,
+      }
+    },
+  },
+  {
+    id: 'next-meeting',
+    match: /next meeting|prepare|agenda|tomorrow|discuss|open with|brief/i,
+    build: (deal, hits, concerns, objections) => {
+      const top = [...concerns].sort((a, b) => sev(b.severity) - sev(a.severity))[0]
+      if (!top) return null
+      return {
+        text: `Open with the pilot: a 10-seat, 6-week scope funded from the current budget. Then close the security gate — bring SOC 2 Type II, ISO 27001 and the pen-test summary and send them 24 hours ahead. Finish by agreeing the February date for the full rollout and who signs. The single highest-risk item is “${top.label}”.`,
+      }
+    },
+  },
+  {
+    id: 'champion',
+    match: /champion|sponsor|who.*(decide|sign|own)|stakeholder|contact/i,
+    build: (deal, hits) => {
+      const people = [...new Set(hits.flatMap((h) => (h.content.match(/[A-Z][a-z]+ [A-Z][a-z]+/g) || [])))]
+      if (!people.length) return null
+      return {
+        text: `The people on record for ${deal.company}: ${people.slice(0, 5).join(', ')}. The account owner is ${deal.owner}. Confirm who holds budget authority before the next call — that is the gap that most often stalls a deal at this stage.`,
+      }
+    },
+  },
+  {
+    id: 'pricing',
+    match: /price|pricing|cost|commercial|discount|seat|value/i,
+    build: (deal, hits, concerns) => {
+      const c = concerns.find((x) => x.category === 'commercial')
+      if (!c) return null
+      return {
+        text: `Commercial position: ${c.detail} The current proposal is ${money(deal.value)}. Prepare a fallback option instead of a discount so procurement has something to choose between.`,
+      }
+    },
+  },
+]
+
+function answerQuestion(deal, db, question) {
+  const interactions = db.interactions.filter((i) => i.dealId === deal.id).sort(byDateDesc)
+  const concerns = db.concerns.filter((c) => c.dealId === deal.id)
+  const objections = db.objections.filter((o) => o.dealId === deal.id)
+
+  const words = question.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 3)
+  const scored = interactions
+    .map((i) => {
+      const hay = `${i.title} ${i.content} ${(i.tags || []).join(' ')}`.toLowerCase()
+      const score = words.reduce((s, w) => s + (hay.includes(w) ? 1 : 0), 0)
+      return { i, score }
+    })
+    .sort((a, b) => b.score - a.score)
+
+  const hits = scored.filter((s) => s.score > 0).map((s) => s.i).slice(0, 3)
+
+  for (const intent of INTENTS) {
+    if (!intent.match.test(question)) continue
+    const built = intent.build(deal, hits, concerns, objections)
+    if (built) {
+      return {
+        answer: built.text,
+        evidence: (hits.length ? hits : interactions.slice(0, 2)).map((i) => ({
+          interactionId: i.id,
+          date: i.date,
+          type: i.type,
+          snippet: i.content.split('. ').slice(0, 2).join('. '),
+        })),
+        confidence: hits.length ? 'high' : 'medium',
+      }
+    }
+  }
+
+  if (hits.length) {
+    return {
+      answer: `Here is what the record shows for ${deal.company}:\n${hits
+        .map((h) => `• ${new Date(h.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} — ${h.title}: ${h.content.split('. ')[0]}.`)
+        .join('\n')}\nAsk me about security, the budget freeze, pricing or the next meeting to go deeper.`,
+      evidence: hits.map((i) => ({
+        interactionId: i.id,
+        date: i.date,
+        type: i.type,
+        snippet: i.content.split('. ').slice(0, 2).join('. '),
+      })),
+      confidence: 'medium',
+    }
+  }
+
+  return {
+    answer: `I do not have a strong match for that in the ${deal.company} record yet. The captured interactions cover ${interactions.length} conversations; try asking about security, the budget freeze, unresolved objections, pricing or the next meeting.`,
+    evidence: [],
+    confidence: 'low',
+  }
+}
