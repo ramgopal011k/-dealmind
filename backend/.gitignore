@@ -1,4 +1,6 @@
 .env
+.vercel/
+.env.local
 .venv/
 .tools/
 __pycache__/

@@ -51,6 +51,7 @@ src/
   services/api.js        all endpoints, bearer auth, normalisers, connection state, demo fallback
   services/demo.js       seeded workspace + local briefing/answer engine + demo store
   lib/format.js          INR formatting (en-IN), dates, relative time, status/weighted-pipeline helpers
+  lib/dealsCsv.js        validated deal CSV import/export with spreadsheet-formula protection
   lib/useAsync.js        loading/success/error/reload helper (ignores stale responses)
   lib/useConnection.js   subscribes to live/demo/connecting state
   components/
@@ -86,11 +87,20 @@ src/
 
 ## Deployment
 
-`vercel.json` configures the Vite build and SPA rewrites for Vercel; `public/_redirects` covers
-Netlify. Set `VITE_API_BASE_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as build-time
-environment variables for live API deployments (plus optional `VITE_API_KEY` if required).
+Create a separate Vercel project with `frontend/` as its **Root Directory**. `vercel.json`
+configures the Vite build, SPA rewrites and baseline security headers; `public/_redirects` covers
+Netlify. For live mode, set these as **build-time** environment variables:
+
+- `VITE_API_BASE_URL` — the deployed FastAPI API origin, without a trailing slash.
+- `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` — from the same project as the API.
+- `VITE_API_KEY` — only if the API also uses the optional `API_KEY`.
+
+The API is a separate Vercel project rooted at `backend/`. Configure the Supabase Auth Site URL and
+allowed redirect URLs to include the deployed frontend origin and its `/login` path. Redeploy after
+changing any `VITE_*` setting because Vite embeds those values into the static build.
 
 ## Known gaps
 
-Notifications, account profile editing, team management, attachments, pagination and a light theme
-are not implemented. Demo mode uses a deterministic local engine, not an LLM.
+Notifications, team management, contact records, saved briefings/PDF export,
+AI feedback and redaction, attachments, pagination, onboarding and a light theme are not
+implemented. Demo mode uses a deterministic local engine, not an LLM.

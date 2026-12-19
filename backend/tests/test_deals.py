@@ -99,6 +99,39 @@ def test_frontend_create_timeline_search_and_dashboard(client):
     assert dashboard["interactions"][0]["company_name"] == "Acme Technologies"
 
 
+def test_bulk_import_creates_validated_deals_atomically(client):
+    deals = [
+        {**DEAL_INPUT, "company_name": "Acme"},
+        {**DEAL_INPUT, "company_name": "Beta"},
+    ]
+    response = client.post("/api/deals/import", json={"deals": deals})
+    assert response.status_code == 201, response.text
+    assert [deal["company_name"] for deal in response.json()] == ["Acme", "Beta"]
+    assert {deal["id"] for deal in client.get("/api/deals").json()} == {
+        deal["id"] for deal in response.json()
+    }
+
+    invalid = client.post(
+        "/api/deals/import",
+        json={"deals": [deals[0], {**DEAL_INPUT, "company_name": " "}]},
+    )
+    assert invalid.status_code == 422
+    assert {deal["company_name"] for deal in client.get("/api/deals").json()} == {
+        "Acme",
+        "Beta",
+    }
+
+
+def test_bulk_import_rejects_empty_and_over_limit_batches(client):
+    assert client.post("/api/deals/import", json={"deals": []}).status_code == 422
+    response = client.post(
+        "/api/deals/import",
+        json={"deals": [DEAL_INPUT for _ in range(501)]},
+    )
+    assert response.status_code == 422
+    assert client.get("/api/deals").json() == []
+
+
 def test_interaction_accepts_optional_occurrence_date(client):
     deal_id = post_deal(client)["id"]
     path = f"/api/deals/{deal_id}/interactions"

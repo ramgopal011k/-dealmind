@@ -107,6 +107,22 @@ Partial update. Any subset of `{ "company": "…", "value": 1500000, "stage": "N
 Deletes the deal, its interactions and derived signals. Returns `204`. The frontend confirms first
 and navigates back to `/deals`. Tasks linked to the deleted deal are preserved with `deal_id: null`.
 
+### 2.3c `POST /api/deals/import`
+
+Bulk-imports `1` to `500` deals for the authenticated user. Request:
+
+```json
+{
+  "deals": [
+    { "company": "Acme Technologies", "value": 1500000, "stage": "Proposal", "status": "On Track" }
+  ]
+}
+```
+
+Returns `201` with the created `DealSummary[]`. The entire payload is validated before insertion and
+the database writes run in one transaction; invalid rows do not leave partial imports. CSV parsing
+and stage/status validation are performed by the frontend before calling this endpoint.
+
 ### 2.4 `GET /api/deals/:id`
 
 Response `200`: `{ "deal": DealDetail }` where `DealDetail` = `Deal` + `interactions`, `concerns`, `objections`.

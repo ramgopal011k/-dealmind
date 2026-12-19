@@ -82,7 +82,7 @@ runner for pure helpers in `lib/format.js` and normalisers in `services/api.js`)
 7. Use **Edit** / **Delete** on the deal header to change company, value, stage or recorded status.
    A high derived risk shows `At Risk` without overwriting the stored status.
 8. **Deals `/deals`** — search (synced to `?search=`), stage chips including Qualification and
-   Closed Lost, status filter, sorting, responsive cards, and edit/delete actions.
+   Closed Lost, status filter, sorting, responsive cards, edit/delete actions, and CSV import/export.
 9. **Intelligence `/intelligence`** — value at risk, deals needing attention, recurring concern
    clusters, memory sync health, and **Ask the portfolio** for computed cross-deal summaries.
 10. **Settings `/settings`** — real connection details, optional API key hint, reset demo data,
@@ -97,7 +97,7 @@ Try asking: *"What did this customer say about security?"*, *"Why was the purcha
 ## Backend highlights
 
 - `GET /api/health` — connection probe.
-- `GET /api/dashboard`, `GET /api/deals?search=`, `POST /api/deals`.
+- `GET /api/dashboard`, `GET /api/deals?search=`, `POST /api/deals`, `POST /api/deals/import` (up to 500).
 - `GET /api/deals/{id}`, `PATCH /api/deals/{id}`, `DELETE /api/deals/{id}`.
 - `GET|POST /api/deals/{id}/interactions` (aliases `/notes`),
   `PATCH|DELETE /api/deals/{id}/interactions/{interaction_id}` (aliases `/notes/...`).
@@ -126,6 +126,31 @@ Full endpoint and payload details: [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md
 ---
 
 ## Deployment
+
+### Vercel frontend and API
+
+Deploy the same Git repository as two Vercel projects so the static app and FastAPI API can have
+separate build roots:
+
+1. Create a frontend project with **Root Directory** `frontend`. Its Vite build and SPA rewrite
+   are configured in `frontend/vercel.json`.
+2. Create an API project with **Root Directory** `backend`. Vercel detects the FastAPI app in
+   `app/main.py` and installs `backend/requirements.txt`.
+3. Configure the API project's runtime environment:
+   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_DB_URL` from the same Supabase project.
+   - `CORS_ORIGINS` set to the frontend's exact HTTPS origin.
+   - `GROQ_API_KEY` for live AI briefing and Q&A (otherwise those features report unavailable).
+4. Configure the frontend project's **build** environment:
+   - `VITE_API_BASE_URL` set to the API's HTTPS origin, without a trailing slash.
+   - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from the same Supabase project.
+   - `VITE_API_KEY` only when the API also uses the optional `API_KEY`.
+5. In Supabase Auth URL Configuration, set the frontend origin as the Site URL and allow its
+   `/login` URL for email confirmation and password recovery. Redeploy the frontend after changing
+   any `VITE_*` variables; Vite embeds them at build time.
+
+Vercel sets `VERCEL=1`; the API refuses to start there unless Supabase Auth and Postgres are
+configured. This prevents accidentally serving an authenticated app with ephemeral SQLite data.
+Do not use a Supabase service-role key in the frontend.
 
 - **Backend container**: `backend/Dockerfile` (Python 3.12-slim, Uvicorn on port 8000).
 
@@ -160,11 +185,19 @@ backend/                  FastAPI API, services, schemas, tests, Dockerfile
 docs/API_CONTRACT.md      endpoint contract, payloads, aliases, status fields
 ```
 
-## Not implemented (honestly marked in the UI)
+## Remaining product roadmap
 
-- Notifications/alerts, authentication/accounts, user profiles, team/seat management.
-- Manual objection resolution UI (resolution is via a note containing `resolved`, `approved`,
-  `unblocked` or `cleared`) and a dedicated concerns/objections CRUD screen.
-- Pagination, attachments/file uploads, dark/light theme switch.
-- The demo-mode AI is a deterministic keyword engine over the seeded workspace, not an LLM; live
-  mode delegates briefing and Q&A to the backend.
+Authentication, per-user data isolation, deal and interaction editing, tasks/follow-ups, global
+search, portfolio intelligence and the labelled demo are implemented. The remaining roadmap is:
+
+- Notifications and alerts; team invites, roles and "my deals" scopes.
+- Contacts with buyer roles, and saved briefings with stale-state tracking and
+  PDF export.
+- AI answer feedback, usage limits, sensitive-data redaction and a CI evaluation set.
+- Error tracking, distributed rate limiting, structured operational logs, backups and a staging
+  environment.
+- Accessibility review, onboarding, Terms and Privacy pages, and calendar/email/Slack integrations.
+- Billing only if the product is intended to be paid.
+
+The demo AI remains a deterministic keyword engine over fictional seeded data; live AI requires
+`GROQ_API_KEY`.

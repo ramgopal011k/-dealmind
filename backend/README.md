@@ -46,10 +46,26 @@ Supabase authentication.
 - Editing/deleting deals and interactions is supported. Interaction edits re-sync to memory; a
   resolution note (`resolved`, `approved`, `unblocked`, `cleared`) clears prior open concerns and
   objections on the deal.
+- `POST /api/deals/import` accepts up to 500 validated deals and inserts the batch atomically for
+  the authenticated owner.
 - `/api/intelligence` returns portfolio deals, concerns, objections and recent interactions.
 - LLM output citations are verified against stored records; invalid citations are dropped and
   only verified evidence is returned to the frontend.
 - SQLite is fine for local demos; use Supabase Postgres for durable shared deployments.
+
+## Vercel Functions
+
+Create a separate Vercel project with the repository's `backend/` directory as its **Root
+Directory**. Vercel detects the FastAPI app in `app/main.py` and installs `requirements.txt`.
+Configure these runtime variables in every Vercel environment used:
+
+- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_DB_URL` from the same Supabase project.
+- `CORS_ORIGINS` set to the frontend's exact HTTPS origin.
+- `GROQ_API_KEY` to enable live AI briefing and Q&A.
+
+The API fails startup on Vercel if Supabase Auth or the durable Postgres URL is missing; it will
+not silently use ephemeral SQLite storage. Verify the deployment at `/api/health`. Keep the
+Supabase service-role key out of the frontend and do not commit runtime values.
 
 ## Docker
 

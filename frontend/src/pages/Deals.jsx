@@ -1,19 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowDown,
   ArrowUp,
   Building2,
   ChevronRight,
+  Download,
   Plus,
   Search,
   SlidersHorizontal,
+  Upload,
   Users,
   X,
 } from 'lucide-react'
 import { useAsync } from '../lib/useAsync'
 import { useConnection } from '../lib/useConnection'
-import { createDeal, getDeals } from '../services/api'
+import { createDeal, getDeals, importDeals } from '../services/api'
+import { parseDealsCsv, serializeDealsCsv } from '../lib/dealsCsv'
 import {
   STAGES,
   STATUSES,
@@ -183,13 +186,19 @@ function SortHeader({ label, active, dir, onClick, className = '' }) {
 export default function Deals() {
   const [params, setParams] = useSearchParams()
   const { isDemo, mode } = useConnection()
+  const { push } = useToast()
+  const fileInput = useRef(null)
   const [search, setSearch] = useState(params.get('search') ?? '')
   const [stage, setStage] = useState('All')
   const [status, setStatus] = useState('All')
   const [sort, setSort] = useState({ key: 'recent', dir: 'desc' })
   const [showCreate, setShowCreate] = useState(params.get('new') === '1')
+  const [importing, setImporting] = useState(false)
 
   const { status: loadStatus, data, error, reload } = useAsync(() => getDeals(), [mode])
+  const deals = useMemo(() => data ?? [], [data])
+  const loading = loadStatus === 'loading' && !data
+  const failed = loadStatus === 'error'
 
   useEffect(() => {
     if (params.get('new') === '1') setShowCreate(true)
@@ -213,9 +222,44 @@ export default function Deals() {
     setParams(next, { replace: true })
   }
 
-  const deals = useMemo(() => data ?? [], [data])
-  const loading = loadStatus === 'loading' && !data
-  const failed = loadStatus === 'error'
+  const handleCsvImport = async (event) => {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+
+    setImporting(true)
+    try {
+      if (file.size > 2_000_000) throw new Error('CSV file must be 2 MB or smaller.')
+      const importedDeals = parseDealsCsv(await file.text())
+      const createdDeals = await importDeals(importedDeals)
+      await reload()
+      push({
+        title: 'Deals imported',
+        description: `${createdDeals.length} ${createdDeals.length === 1 ? 'deal' : 'deals'} added.`,
+        tone: 'success',
+      })
+    } catch (err) {
+      push({
+        title: 'Could not import CSV',
+        description: err?.message || 'Check the file and try again.',
+        tone: 'error',
+      })
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const downloadCsv = () => {
+    const blob = new Blob([serializeDealsCsv(deals)], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `dealmind-deals-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -256,10 +300,38 @@ export default function Deals() {
             {loading ? 'Loading pipeline…' : `${filtered.length} of ${deals.length} deals · ${formatCompact(totalValue)} total value`}
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
-          <Plus className="size-3.5" />
-          New deal
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={fileInput}
+            className="sr-only"
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Import deals from CSV"
+            onChange={handleCsvImport}
+          />
+          <button
+            type="button"
+            className="btn btn-soft"
+            onClick={() => fileInput.current?.click()}
+            disabled={importing}
+          >
+            {importing ? <Spinner className="size-3.5" /> : <Upload className="size-3.5" />}
+            {importing ? 'Importing…' : 'Import CSV'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-soft"
+            onClick={downloadCsv}
+            disabled={!deals.length}
+          >
+            <Download className="size-3.5" />
+            Export CSV
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
+            <Plus className="size-3.5" />
+            New deal
+          </button>
+        </div>
       </div>
 
       <SectionCard

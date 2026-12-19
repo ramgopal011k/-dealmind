@@ -143,6 +143,23 @@ class Database:
             ).mappings().one()
             return Deal.model_validate(row)
 
+    def create_deals(self, user_id: str, deals: list[DealCreate]) -> list[Deal]:
+        created_at = datetime.now(UTC)
+        with self.engine.begin() as connection:
+            rows = [
+                connection.execute(
+                    insert(self.deals)
+                    .values(
+                        **deal.model_dump(),
+                        owner_id=user_id,
+                        created_at=created_at,
+                    )
+                    .returning(self.deals)
+                ).mappings().one()
+                for deal in deals
+            ]
+        return [Deal.model_validate(row) for row in rows]
+
     def get_deal(self, user_id: str, deal_id: int) -> Deal | None:
         with self.engine.connect() as connection:
             row = connection.execute(

@@ -1,4 +1,5 @@
 import logging
+import os
 import time
 from collections import deque
 from contextlib import asynccontextmanager
@@ -20,11 +21,41 @@ from .services.memory_service import MemoryService
 logger = logging.getLogger(__name__)
 
 
+def _validate_vercel_configuration(settings: Settings) -> None:
+    if os.getenv("VERCEL") != "1":
+        return
+
+    required = {
+        "SUPABASE_URL": settings.supabase_url,
+        "SUPABASE_ANON_KEY": settings.supabase_anon_key,
+        "SUPABASE_DB_URL": settings.supabase_db_url,
+    }
+    missing = [name for name, value in required.items() if value is None]
+    if missing:
+        raise RuntimeError(
+            "Vercel deployments require configured Supabase Auth and durable Postgres: "
+            + ", ".join(missing)
+        )
+
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+        )
+        return response
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        _validate_vercel_configuration(settings)
         app.state.settings = settings
         database = Database(settings)
         try:
@@ -80,6 +111,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept", "X-API-Key", "Authorization", "apikey"],
     )
+    api.add_middleware(SecurityHeadersMiddleware)
     api.include_router(deals.router, prefix="/api")
     api.include_router(interactions.router, prefix="/api")
     api.include_router(ai.router, prefix="/api")

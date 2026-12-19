@@ -1,10 +1,32 @@
 import sqlite3
 
+import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.main import create_app
 from conftest import USER_A, USER_B, client_for_user, post_deal, post_note
+
+
+def test_health_includes_security_headers(settings):
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/api/health")
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+        assert response.headers["permissions-policy"] == (
+            "camera=(), microphone=(), geolocation=()"
+        )
+
+
+def test_vercel_requires_supabase_auth_and_durable_database(settings, monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    with pytest.raises(
+        RuntimeError,
+        match="SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_DB_URL",
+    ):
+        with TestClient(create_app(settings)):
+            pass
 
 
 def test_optional_api_key_protects_routes_but_not_health(settings):

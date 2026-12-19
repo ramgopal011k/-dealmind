@@ -874,6 +874,29 @@ export const demo = {
     return dealWithMeta(deal, db)
   },
 
+  async importDeals(bodies) {
+    await delay(350)
+    const db = load()
+    const deals = bodies.map((body) => ({
+      id: uid('deal'),
+      company: body.company,
+      value: Number(body.value),
+      currency: 'INR',
+      stage: body.stage,
+      status: body.status,
+      owner: null,
+      industry: '',
+      location: '',
+      employees: '',
+      createdAt: new Date().toISOString(),
+      healthScore: 60,
+      summary: '',
+    }))
+    db.deals.unshift(...deals)
+    save(db)
+    return deals.map((deal) => dealWithMeta(deal, db))
+  },
+
   async updateDeal(id, body) {
     await delay(280)
     const db = load()

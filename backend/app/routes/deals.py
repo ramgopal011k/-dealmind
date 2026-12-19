@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 
 from ..auth import CurrentUserId
 from ..database import Database, get_database
-from ..schemas.deal import Deal, DealCreate, DealUpdate
+from ..schemas.deal import Deal, DealCreate, DealImport, DealUpdate
 from ..schemas.portfolio import DealDetail, DealSummary, Signal
 from ..services.portfolio_service import assess_deal, load_portfolio
 
@@ -39,6 +39,17 @@ def list_deals(
 @router.post("", status_code=201)
 def create_deal(deal: DealCreate, database: DatabaseDependency, user_id: CurrentUserId) -> DealSummary:
     return assess_deal(database.create_deal(user_id, deal), [], datetime.now(UTC))
+
+
+@router.post("/import", status_code=201)
+def import_deals(
+    body: DealImport, database: DatabaseDependency, user_id: CurrentUserId
+) -> list[DealSummary]:
+    now = datetime.now(UTC)
+    return [
+        assess_deal(deal, [], now)
+        for deal in database.create_deals(user_id, body.deals)
+    ]
 
 
 @router.get("/{deal_id}")

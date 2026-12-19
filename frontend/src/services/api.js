@@ -410,6 +410,20 @@ export async function createDeal(payload) {
   return normalizeDeal(data.deal ?? data.data ?? data)
 }
 
+export async function importDeals(deals) {
+  if (mode !== 'live') return demo.importDeals(deals)
+  const body = {
+    deals: deals.map((deal) => ({
+      company: deal.company,
+      value: Number(deal.value),
+      stage: deal.stage,
+      status: deal.status,
+    })),
+  }
+  const data = await request('/api/deals/import', { method: 'POST', body })
+  return arr(data, 'deals', 'items', 'results').map(normalizeDeal)
+}
+
 export async function updateDeal(id, payload) {
   if (mode !== 'live') return demo.updateDeal(id, payload)
   const body = {}
