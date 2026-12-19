@@ -1,5 +1,43 @@
 export const STAGES = ['Discovery', 'Qualification', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost']
 export const STATUSES = ['New', 'On Track', 'At Risk', 'Stalled', 'Won', 'Lost']
+export const STAGE_WEIGHTS = {
+  Discovery: 0.1,
+  Qualification: 0.25,
+  Proposal: 0.5,
+  Negotiation: 0.7,
+  'Closed Won': 1,
+  'Closed Lost': 0,
+}
+export const CLOSED_STAGES = ['Closed Won', 'Closed Lost']
+
+export const pluralize = (count, singular, plural = `${singular}s`) =>
+  `${count} ${count === 1 ? singular : plural}`
+
+/** Revenue-weighted pipeline value using standard stage probabilities. */
+export const weightedPipeline = (stages = []) =>
+  stages.reduce((sum, s) => sum + (Number(s.value) || 0) * (STAGE_WEIGHTS[s.stage] ?? 0), 0)
+
+/** Indian fiscal quarter label, e.g. Dec 2026 -> "Q3 FY27". */
+export const fiscalQuarter = (date = new Date()) => {
+  const month = date.getMonth() // 0 = Jan
+  const fy = month >= 3 ? date.getFullYear() + 1 : date.getFullYear()
+  const q = Math.floor(((month + 9) % 12) / 3) + 1
+  return `Q${q} FY${String(fy).slice(-2)}`
+}
+
+/** Effective status shown in the UI: a high risk score flags an open deal At Risk. */
+export const dealStatus = (deal) => {
+  if (!deal) return ''
+  if (CLOSED_STAGES.includes(deal.stage) || ['Won', 'Lost'].includes(deal.status)) {
+    if (deal.status === 'Won') return 'Won'
+    if (deal.status === 'Lost') return 'Lost'
+    return deal.status
+  }
+  if (deal.riskLevel === 'High') return 'At Risk'
+  return deal.status || 'New'
+}
+
+export const ownerName = (owner) => (owner && String(owner).trim()) || 'Unassigned'
 
 export const formatCurrency = (value, currency = 'INR') =>
   new Intl.NumberFormat('en-IN', {
@@ -90,7 +128,13 @@ export const initials = (name = '') =>
     .join('') || 'DM'
 
 export const interactionLabel = (type = '') =>
-  ({ call: 'Call', meeting: 'Meeting', email: 'Email', note: 'Note', demo: 'Demo', task: 'Task' })[type.toLowerCase()] ||
+  ({ call: 'Call', meeting: 'Meeting', email: 'Email', note: 'Note', demo: 'Demo', task: 'Task' })[String(type).toLowerCase()] ||
   type
+
+/** Value at risk: open deals effectively marked At Risk. */
+export const valueAtRisk = (deals = []) =>
+  deals
+    .filter((d) => !CLOSED_STAGES.includes(d.stage) && dealStatus(d) === 'At Risk')
+    .reduce((sum, d) => sum + (Number(d.value) || 0), 0)
 
 export const cx = (...parts) => parts.filter(Boolean).join(' ')

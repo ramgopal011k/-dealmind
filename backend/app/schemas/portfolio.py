@@ -10,6 +10,7 @@ from .interaction import Interaction
 
 class Signal(BaseModel):
     id: str
+    deal_id: int | None = None
     label: str
     detail: str
     category: str
@@ -67,3 +68,10 @@ class Dashboard(BaseModel):
     deals: list[DealSummary]
     interactions: list[RecentInteraction]
     pipeline: list[PipelineStage]
+
+
+class PortfolioIntelligence(BaseModel):
+    deals: list[DealSummary]
+    concerns: list[Signal]
+    objections: list[Signal]
+    interactions: list[RecentInteraction]

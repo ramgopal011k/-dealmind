@@ -40,6 +40,31 @@ function AnswerBody({ text }) {
   )
 }
 
+/**
+ * Reveals a demo answer word-by-word kind of like the live stream, without
+ * delaying the request or hiding where each quote came from.
+ */
+function StreamingBody({ text, animate }) {
+  const [count, setCount] = useState(0)
+
+  useEffect(() => {
+    if (!animate) return
+    const total = text.length
+    if (!total) return
+    const id = setInterval(() => {
+      setCount((c) => {
+        const next = Math.min(total, c + 16)
+        if (next >= total) clearInterval(id)
+        return next
+      })
+    }, 16)
+    return () => clearInterval(id)
+  }, [animate, text])
+
+  if (!animate) return <AnswerBody text={text} />
+  return <AnswerBody text={text.slice(0, count)} />
+}
+
 export default function AskPanel({ dealId, company, interactionCount = 0, suggestedQuestions = [], question, onQuestionHandled, onCite }) {
   const { isDemo } = useConnection()
   const [messages, setMessages] = useState(() => [
@@ -47,13 +72,14 @@ export default function AskPanel({ dealId, company, interactionCount = 0, sugges
       id: nextId(),
       role: 'assistant',
       intro: true,
-      text: `I have read ${interactionCount} interaction${interactionCount === 1 ? '' : 's'} on ${company}. Ask about security, the budget freeze, objections or what to raise in the next meeting — every answer cites the interaction it came from.`,
+      text: '',
     },
   ])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const scrollRef = useRef(null)
   const handled = useRef(null)
+  const introText = `I have read ${interactionCount} interaction${interactionCount === 1 ? '' : 's'} on ${company}. Ask about security, the budget freeze, objections or what to raise in the next meeting — every answer cites the interaction it came from.`
 
   const ask = useCallback(
     async (raw) => {
@@ -115,7 +141,7 @@ export default function AskPanel({ dealId, company, interactionCount = 0, sugges
 
   return (
     <section
-      className="card flex min-h-[420px] flex-col overflow-hidden xl:sticky xl:top-[72px] xl:h-[calc(100dvh-96px)] xl:min-h-[520px]"
+      className="card flex max-h-[70dvh] min-h-[320px] flex-col overflow-hidden xl:sticky xl:top-[72px] xl:h-[calc(100dvh-96px)] xl:max-h-none xl:min-h-[520px]"
       aria-label="Ask DealMind"
     >
       <header className="flex items-center justify-between gap-2 border-b border-line px-3.5 py-3">
@@ -179,7 +205,10 @@ export default function AskPanel({ dealId, company, interactionCount = 0, sugges
                     m.error ? 'border-[#4d2229] bg-[#1a1114]' : 'border-line bg-[#0d0f12]',
                   )}
                 >
-                  <AnswerBody text={m.text} />
+                  <StreamingBody
+                    text={m.intro ? introText : m.text}
+                    animate={Boolean(isDemo && !m.intro && !m.error)}
+                  />
                   {m.error && m.question && (
                     <button
                       type="button"
@@ -194,6 +223,9 @@ export default function AskPanel({ dealId, company, interactionCount = 0, sugges
                       <p className="eyebrow text-[9px]">Evidence</p>
                       {m.evidence.map((e, i) => (
                         <div key={`${e.interactionId}-${i}`} className="flex items-start gap-1.5">
+                          <span className="num mt-px w-4 shrink-0 text-right text-[9.5px] font-semibold text-brand-2">
+                            {i + 1}
+                          </span>
                           <CiteChip id={e.interactionId} onClick={onCite} />
                           <p className="line-clamp-2 flex-1 text-[10.5px] leading-snug text-ink-3">{e.snippet}</p>
                         </div>

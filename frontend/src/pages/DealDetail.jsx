@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Building2,
@@ -10,25 +10,40 @@ import {
   Globe,
   MapPin,
   MessageSquarePlus,
+  Pencil,
   ShieldAlert,
   Sparkles,
+  Trash2,
   UserRound,
   Users,
 } from 'lucide-react'
 import { useAsync } from '../lib/useAsync'
 import { useConnection } from '../lib/useConnection'
-import { generateBriefing, getDeal } from '../services/api'
+import { deleteDeal, generateBriefing, getDeal, updateDeal } from '../services/api'
 import {
+  STAGES,
+  STATUSES,
   cx,
+  dealStatus,
   formatCompact,
   formatCurrency,
   formatDate,
   formatRelative,
+  ownerName,
   severityTone,
   stageTone,
   statusTone,
 } from '../lib/format'
-import { Badge, EmptyState, ErrorState, Skeleton } from '../components/primitives'
+import {
+  Badge,
+  EmptyState,
+  ErrorState,
+  Field,
+  Modal,
+  Skeleton,
+  Spinner,
+  useToast,
+} from '../components/primitives'
 import { CiteChip } from '../components/Cite'
 import BriefingPanel from '../components/Briefing'
 import Timeline from '../components/Timeline'
@@ -58,6 +73,31 @@ function HeaderSkeleton() {
           <Skeleton key={i} className="h-9" />
         ))}
       </div>
+    </div>
+  )
+}
+
+function HealthRing({ score }) {
+  const known = typeof score === 'number' && Number.isFinite(score)
+  const pct = known ? Math.min(100, Math.max(0, score)) : 0
+  const tone = !known ? 'text-ink-3' : score >= 70 ? 'text-good' : score >= 45 ? 'text-warn' : 'text-bad'
+  return (
+    <div className={cx('relative flex size-11 shrink-0 items-center justify-center', tone)}>
+      <svg viewBox="0 0 40 40" className="size-11 -rotate-90" aria-hidden="true">
+        <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" strokeOpacity="0.18" strokeWidth="4" />
+        <circle
+          cx="20"
+          cy="20"
+          r="16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="4"
+          strokeLinecap="round"
+          pathLength="100"
+          strokeDasharray={`${known ? Math.max(2, pct) : 0} 100`}
+        />
+      </svg>
+      <span className="num absolute text-[11px] font-semibold text-ink">{known ? Math.round(score) : '—'}</span>
     </div>
   )
 }
@@ -186,23 +226,123 @@ function ObjectionsCard({ objections, onCite }) {
   )
 }
 
-export default function DealDetail() {
-  const { id } = useParams()
+function EditDealModal({ deal, onClose, onSaved }) {
+  const { push } = useToast()
+  const [values, setValues] = useState({
+    company: deal.company || '',
+    value: String(deal.value ?? ''),
+    stage: deal.stage || 'Discovery',
+    // Edit the recorded status, not the derived "At Risk" display status.
+    status: deal.recordedStatus || deal.status || 'New',
+  })
+  const [error, setError] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  const set = (key) => (e) => setValues((v) => ({ ...v, [key]: e.target.value }))
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const company = values.company.trim()
+    const numeric = Number(String(values.value).replace(/[,\s₹]/g, ''))
+    if (!company) {
+      setError('Company name is required.')
+      return
+    }
+    if (!values.value || Number.isNaN(numeric) || numeric <= 0) {
+      setError('Enter a deal value greater than zero.')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      await updateDeal(deal.id, {
+        company,
+        value: numeric,
+        stage: values.stage,
+        status: values.status,
+      })
+      push({ title: 'Deal updated', description: `${company} saved.`, tone: 'success' })
+      onSaved?.()
+    } catch (err) {
+      setError(err?.message || 'Could not update the deal.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={() => !saving && onClose()} title="Edit deal" description="Update the recorded company, value, stage and status.">
+      <form onSubmit={submit} noValidate>
+        <div className="space-y-3.5">
+          <Field label="Company name" htmlFor="edit-company">
+            <input id="edit-company" className="field" value={values.company} onChange={set('company')} autoComplete="off" />
+          </Field>
+          <Field label="Deal value (INR)" htmlFor="edit-value">
+            <input id="edit-value" className="field num" inputMode="numeric" value={values.value} onChange={set('value')} />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Stage" htmlFor="edit-stage">
+              <select id="edit-stage" className="field" value={values.stage} onChange={set('stage')}>
+                {STAGES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Recorded status" htmlFor="edit-status">
+              <select id="edit-status" className="field" value={values.status} onChange={set('status')}>
+                {STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          {error && <p className="text-[11px] text-[#fb9aa6]">{error}</p>}
+        </div>
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3.5">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? <Spinner className="size-3.5" /> : <Pencil className="size-3.5" />}
+            {saving ? 'Saving…' : 'Save deal'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function DealDetailView({ id }) {
+  const navigate = useNavigate()
+  const { push } = useToast()
   const { isDemo, mode } = useConnection()
   const { status, data: deal, error, reload } = useAsync(() => getDeal(id), [id, mode])
   const [briefing, setBriefing] = useState({ status: 'idle', data: null, error: null })
   const [highlight, setHighlight] = useState({ id: null, key: 0 })
   const [question, setQuestion] = useState(null)
+  const [tab, setTab] = useState('briefing')
+  const [showEdit, setShowEdit] = useState(false)
+  const [showDelete, setShowDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const autoBriefing = useRef(false)
 
   const cite = useCallback((interactionId) => {
+    setTab('timeline')
     setHighlight({ id: interactionId, key: Date.now() })
-    document.getElementById('timeline')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setTimeout(() => document.getElementById('timeline')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
   }, [])
 
   const ask = useCallback((text) => {
     if (!text) return
     setQuestion({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, text })
-    document.getElementById('ask-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setTimeout(() => {
+      document.getElementById('ask-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      document.querySelector('#ask-panel input')?.focus({ preventScroll: true })
+    }, 60)
   }, [])
 
   const generate = useCallback(async () => {
@@ -215,6 +355,14 @@ export default function DealDetail() {
     }
   }, [id])
 
+  // In the demo workspace the local engine is instant enough to prepare the
+  // briefing on arrival; live mode waits for an explicit Generate click.
+  useEffect(() => {
+    if (!isDemo || status !== 'success' || briefing.status !== 'idle' || autoBriefing.current) return
+    autoBriefing.current = true
+    generate()
+  }, [isDemo, status, briefing.status, generate])
+
   const onSaved = useCallback(
     (saved) => {
       reload()
@@ -224,6 +372,18 @@ export default function DealDetail() {
     },
     [reload],
   )
+
+  const confirmDelete = async () => {
+    setDeleting(true)
+    try {
+      await deleteDeal(id)
+      push({ title: 'Deal deleted', description: `${deal?.company || 'Deal'} removed from the pipeline.`, tone: 'success' })
+      navigate('/deals')
+    } catch (err) {
+      push({ title: 'Could not delete deal', description: err?.message || 'Please retry.', tone: 'error' })
+      setDeleting(false)
+    }
+  }
 
   if (status === 'error' && error?.status === 404) {
     return (
@@ -277,11 +437,17 @@ export default function DealDetail() {
   const interactions = deal.interactions ?? []
   const concerns = deal.concerns ?? []
   const objections = deal.objections ?? []
+  const openConcerns = concerns.filter((c) => c.status === 'open').length
   const openObjections = objections.filter((o) => o.status === 'open').length
   const synced = interactions.filter((i) => i.memoryStatus === 'synced').length
-  const health = deal.healthScore
-  const healthKnown = typeof health === 'number'
-  const healthTone = healthKnown ? (health >= 70 ? 'bg-good' : health >= 45 ? 'bg-warn' : 'bg-bad') : 'bg-ink-3'
+  const effectiveStatus = dealStatus(deal)
+  const recordedDiffers = deal.recordedStatus && deal.recordedStatus !== effectiveStatus
+
+  const tabs = [
+    { id: 'briefing', label: 'Briefing' },
+    { id: 'timeline', label: 'Timeline', count: interactions.length },
+    { id: 'signals', label: 'Concerns & objections', count: openConcerns + openObjections },
+  ]
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-3">
@@ -293,13 +459,25 @@ export default function DealDetail() {
           <ArrowLeft className="size-3.5" />
           Deals
         </Link>
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           {isDemo && (
-            <span className="rounded border border-[#4a3a17] bg-[#1c1709] px-1.5 py-px text-[9.5px] font-semibold tracking-wide text-[#f7c46c] uppercase">
+            <span className="rounded border border-line-2 bg-[#14171b] px-1.5 py-px text-[10px] font-medium tracking-wide text-ink-2 uppercase">
               Sample data
             </span>
           )}
           <span className="text-[10.5px] text-ink-3">Deal {deal.id}</span>
+          <button type="button" className="btn btn-ghost h-7 px-2 text-[11px]" onClick={() => setShowEdit(true)}>
+            <Pencil className="size-3" />
+            Edit
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost h-7 px-2 text-[11px] text-[#fb9aa6] hover:border-[#4d2229] hover:bg-[#2a1417] hover:text-[#fb9aa6]"
+            onClick={() => setShowDelete(true)}
+          >
+            <Trash2 className="size-3" />
+            Delete
+          </button>
         </div>
       </div>
 
@@ -316,9 +494,14 @@ export default function DealDetail() {
                   {deal.company}
                 </h1>
                 <Badge tone={stageTone(deal.stage)}>{deal.stage}</Badge>
-                <Badge tone={statusTone(deal.status)} dot>
-                  {deal.status}
+                <Badge tone={statusTone(effectiveStatus)} dot>
+                  {effectiveStatus}
                 </Badge>
+                {recordedDiffers && (
+                  <span className="text-[10px] text-ink-3" title="Stored status is not overwritten by derived risk">
+                    recorded as {deal.recordedStatus}
+                  </span>
+                )}
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-3">
                 {deal.industry && deal.industry !== '—' && (
@@ -356,7 +539,7 @@ export default function DealDetail() {
             </p>
             <div className="flex items-center gap-1.5 text-[10.5px] text-ink-3">
               <UserRound className="size-3" />
-              {deal.owner}
+              {ownerName(deal.owner)}
             </div>
           </div>
         </div>
@@ -370,23 +553,19 @@ export default function DealDetail() {
         <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t border-line px-4 py-3 sm:grid-cols-3 lg:grid-cols-5 lg:px-5">
           <div className="min-w-0">
             <p className="eyebrow">Deal health</p>
-            <div className="mt-1.5 flex items-center gap-2">
-              <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[#1a1e23]">
-                <div
-                  className={cx('h-full rounded-full', healthTone)}
-                  style={{ width: `${healthKnown ? Math.min(100, Math.max(4, health)) : 0}%` }}
-                />
-              </div>
-              <span className="num text-[12px] font-medium text-ink">{healthKnown ? health : '—'}</span>
+            <div className="mt-1 flex items-center gap-2">
+              <HealthRing score={deal.healthScore} />
+              <p className="text-[10px] leading-snug text-ink-3">
+                {typeof deal.healthScore === 'number' ? 'of 100' : 'not scored yet'}
+              </p>
             </div>
-            <p className="mt-0.5 text-[10px] text-ink-3">{healthKnown ? 'of 100' : 'not scored yet'}</p>
           </div>
           <Stat label="Interactions" value={interactions.length} hint={`${synced} synced to memory`} />
           <Stat
             label="Open concerns"
-            value={concerns.filter((c) => c.status === 'open').length}
+            value={openConcerns}
             hint={`${concerns.length} tracked`}
-            tone={concerns.some((c) => c.status === 'open') ? 'bad' : 'good'}
+            tone={openConcerns ? 'bad' : 'good'}
           />
           <Stat
             label="Open objections"
@@ -402,57 +581,113 @@ export default function DealDetail() {
         </div>
       </header>
 
+      {/* tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div role="tablist" aria-label="Deal sections" className="flex flex-wrap items-center gap-1">
+          {tabs.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              onClick={() => setTab(t.id)}
+              className={cx(
+                'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition-colors',
+                tab === t.id
+                  ? 'border-[#34317a] bg-[#1b1a33] text-brand-2'
+                  : 'border-transparent text-ink-3 hover:bg-[#14171b] hover:text-ink-2',
+              )}
+            >
+              {t.label}
+              {typeof t.count === 'number' && (
+                <span className="num rounded border border-line bg-[#14171b] px-1 text-[10px] text-ink-3">{t.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            document.getElementById('ask-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            setTimeout(() => document.querySelector('#ask-panel input')?.focus({ preventScroll: true }), 250)
+          }}
+          className="btn btn-accent h-8 px-2.5 text-[11.5px] xl:hidden"
+        >
+          <Sparkles className="size-3.5" />
+          Ask AI
+        </button>
+      </div>
+
       {/* body */}
       <div className="grid gap-3 xl:grid-cols-12">
         <div className="min-w-0 space-y-3 xl:col-span-8">
-          <BriefingPanel
-            deal={{ ...deal, interactions }}
-            briefing={briefing.data}
-            status={briefing.status}
-            error={briefing.error}
-            onGenerate={generate}
-            onAsk={ask}
-            onCite={cite}
-          />
-
-          <div id="timeline" className="scroll-mt-20">
-            <Timeline
-              dealId={deal.id}
-              interactions={interactions}
-              highlightId={highlight.id}
-              highlightKey={highlight.key}
-              onSaved={onSaved}
+          {tab === 'briefing' && (
+            <BriefingPanel
+              deal={{ ...deal, interactions }}
+              briefing={briefing.data}
+              status={briefing.status}
+              error={briefing.error}
+              onGenerate={generate}
+              onAsk={ask}
+              onCite={cite}
             />
-          </div>
+          )}
 
-          <div className="grid gap-3 md:grid-cols-2">
-            <ConcernsCard concerns={concerns} onCite={cite} />
-            <ObjectionsCard objections={objections} onCite={cite} />
-          </div>
+          {tab === 'timeline' && (
+            <div id="timeline" className="scroll-mt-20">
+              <Timeline
+                dealId={deal.id}
+                interactions={interactions}
+                highlightId={highlight.id}
+                highlightKey={highlight.key}
+                onSaved={onSaved}
+              />
+            </div>
+          )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-ink-3">
-            <span className="flex items-center gap-1.5">
-              <CalendarClock className="size-3" />
-              Created {formatDate(deal.createdAt)} · {interactions.length} interactions ·{' '}
-              {formatCompact(deal.value, deal.currency)} pipeline
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                document.getElementById('timeline')?.scrollIntoView({ behavior: 'smooth' })
-                setTimeout(() => document.querySelector('#timeline textarea')?.focus(), 400)
-              }}
-              className="inline-flex items-center gap-1 text-ink-2 hover:text-ink"
-            >
-              <MessageSquarePlus className="size-3" />
-              Log another interaction
-            </button>
-          </div>
+          {tab === 'signals' && (
+            <>
+              {openObjections === 0 && openConcerns === 0 && (
+                <p className="flex items-center gap-1.5 px-1 text-[11.5px] text-[#6ee7b7]">
+                  <CircleCheck className="size-3.5" /> No open concerns or objections on record.
+                </p>
+              )}
+              <div className="grid gap-3 md:grid-cols-2">
+                <ConcernsCard concerns={concerns} onCite={cite} />
+                <ObjectionsCard objections={objections} onCite={cite} />
+              </div>
+            </>
+          )}
+
+          {tab !== 'briefing' && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-ink-3">
+              <span className="flex items-center gap-1.5">
+                <CalendarClock className="size-3" />
+                Created {formatDate(deal.createdAt)} · {interactions.length} interactions ·{' '}
+                {formatCompact(deal.value, deal.currency)} pipeline
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('timeline')
+                  setTimeout(() => {
+                    document.getElementById('timeline')?.scrollIntoView({ behavior: 'smooth' })
+                    document.querySelector('#timeline textarea')?.focus({ preventScroll: true })
+                  }, 60)
+                }}
+                className="inline-flex items-center gap-1 text-ink-2 hover:text-ink"
+              >
+                <MessageSquarePlus className="size-3" />
+                Log another interaction
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="min-w-0 xl:col-span-4">
           <div id="ask-panel" className="scroll-mt-20">
             <AskPanel
+              key={deal.id}
               dealId={deal.id}
               company={deal.company}
               interactionCount={interactions.length}
@@ -470,6 +705,51 @@ export default function DealDetail() {
         Briefings and answers are generated from recorded interactions and cite their sources. Confirm with the
         customer before acting.
       </p>
+
+      {showEdit && (
+        <EditDealModal
+          deal={deal}
+          onClose={() => setShowEdit(false)}
+          onSaved={() => {
+            setShowEdit(false)
+            reload()
+          }}
+        />
+      )}
+
+      <Modal
+        open={showDelete}
+        onClose={() => !deleting && setShowDelete(false)}
+        title="Delete deal"
+        description="This removes the deal, its interactions and extracted signals. This cannot be undone."
+        size="sm"
+      >
+        <p className="text-[12px] leading-relaxed text-ink-2">
+          Delete <span className="font-medium text-ink">{deal.company}</span> and its {interactions.length}{' '}
+          interaction{interactions.length === 1 ? '' : 's'}?
+        </p>
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3.5">
+          <button type="button" className="btn btn-ghost" onClick={() => setShowDelete(false)} disabled={deleting}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ background: '#2a1417', color: '#fb9aa6', borderColor: '#4d2229' }}
+            onClick={confirmDelete}
+            disabled={deleting}
+          >
+            {deleting ? <Spinner className="size-3.5" /> : <Trash2 className="size-3.5" />}
+            {deleting ? 'Deleting…' : 'Delete deal'}
+          </button>
+        </div>
+      </Modal>
     </div>
   )
+}
+
+export default function DealDetail() {
+  const { id } = useParams()
+  // Keyed so tabs, briefing and composer state reset when navigating between deals.
+  return <DealDetailView key={id} id={id} />
 }

@@ -1,11 +1,12 @@
 # DealMind — API Contract (Frontend ↔ Backend)
 
-Status: **proposed by the frontend, ready for backend agreement.**
+Status: **implemented by `backend/` in this repository.** The frontend contract below stays
+backward-compatible with snake_case or camelCase payloads.
 Owner of the frontend side: `frontend/src/services/api.js` (all network calls live there — no URLs in components).
 
-The frontend already works end-to-end without a backend (labelled demo mode). As soon as the
-backend answers `GET /api/health`, every screen switches to live data automatically — there is no
-build step or config change beyond `VITE_API_BASE_URL`.
+The frontend already works end-to-end without a backend (labelled interactive demo). When a backend
+is configured (`VITE_API_BASE_URL`), it answers `GET /api/health` and every screen switches to live
+data. Production builds with no `VITE_API_BASE_URL` go straight to demo mode without probing.
 
 ---
 
@@ -15,9 +16,10 @@ build step or config change beyond `VITE_API_BASE_URL`.
 | --- | --- |
 | Base URL | `VITE_API_BASE_URL` (default `http://localhost:8000`), no trailing slash |
 | Content type | `application/json` for requests and responses |
-| CORS | Must allow the frontend origin (e.g. `http://localhost:5173`) with `GET, POST, OPTIONS` and `Content-Type, Accept` headers |
-| Auth | None for the hackathon build. Frontend sends no credentials. |
-| Errors | Non-2xx with `{ "detail": "human readable message" }` (FastAPI default). Frontend shows `detail` to the user. |
+| CORS | Allow the frontend origin (e.g. `http://localhost:5173`) with `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key` headers |
+| Auth | Optional shared key: when the backend sets `API_KEY`, every `/api` route except `/api/health` requires `X-API-Key`; frontend sends `VITE_API_KEY` when configured. Unset for local development. |
+| Rate limit | In-memory per-client sliding window, default 240 requests/minute (`RATE_LIMIT_PER_MINUTE`, `0` disables). Exceeding it returns `429` with `Retry-After`. |
+| Errors | Non-2xx with `{ "detail": "human readable message" }` (FastAPI default). Validation `detail` arrays are flattened by the frontend into `field: message`. |
 | Naming | Frontend sends **camelCase**. It accepts camelCase **or** snake_case in responses (both are normalised in `api.js`). |
 | Money | Deal `value` is a number in INR (whole rupees). Frontend formats with `en-IN` grouping (`₹15,00,000`). |
 
@@ -28,9 +30,11 @@ GET /api/health        (falls back to /health)
 → 200 { "status": "ok" }
 ```
 
-The frontend probes this once at startup with a 1.8 s timeout. No 2xx answer → **Demo mode**
-(amber banner, fictional sample data stored in `localStorage`). It re-probes on "Retry" / "Test".
-If a later live request fails at the network level, the app drops to demo mode and says so.
+The frontend probes this once at startup with a 1.8 s timeout. In local development the default
+base is `http://localhost:8000`; production builds without `VITE_API_BASE_URL` skip probing and use
+the interactive demo directly. No 2xx answer from a configured backend → labelled demo data with a
+Retry action. A configured backend that is later unreachable does not silently change mode: the
+failed request surfaces its error; use Retry in the top bar or Settings to reconnect.
 
 ---
 
@@ -81,6 +85,20 @@ navigates to `/deals/:id` after creation.
 
 - `stage` ∈ `Discovery | Qualification | Proposal | Negotiation | Closed Won | Closed Lost`
 - `status` ∈ `New | On Track | At Risk | Stalled | Won | Lost`
+- Summary responses include derived `risk_level` (`Low | Medium | High`), `recorded_status`,
+  `open_concerns`, `open_objections`, `interaction_count`, `last_interaction_at`, `currency`.
+  The stored `status` is never overwritten by derived risk; the frontend shows `At Risk` when
+  `risk_level` is `High` for an open deal while retaining `recordedStatus`.
+
+### 2.3a `PATCH /api/deals/:id`
+
+Partial update. Any subset of `{ "company": "…", "value": 1500000, "stage": "Negotiation", "status": "On Track" }`
+(snake_case aliases `company_name`, `deal_value` also accepted). Returns `200` with `DealDetail`.
+
+### 2.3b `DELETE /api/deals/:id`
+
+Deletes the deal, its interactions and derived signals. Returns `204`. The frontend confirms first
+and navigates back to `/deals`. Tasks linked to the deleted deal are preserved with `deal_id: null`.
 
 ### 2.4 `GET /api/deals/:id`
 
@@ -106,6 +124,18 @@ Request:
 - Response `201`: `{ "interaction": Interaction }`.
 
 After a successful POST the frontend **re-fetches `GET /api/deals/:id`** to render the persisted timeline.
+Backend interaction responses include `memory_status` (computed from `memory_sync_status`) and the
+timestamp field `timestamp`; both are normalised by the frontend. The backend also serves the same
+routes under `/api/deals/:id/notes`.
+
+### 2.6a `PATCH /api/deals/:id/interactions/:interaction_id`
+
+Partial edit of `{ "type", "title", "content", "date" }`. Returns `200` with the updated
+`Interaction`. When Hindsight is configured the edited record is re-synced to memory.
+
+### 2.6b `DELETE /api/deals/:id/interactions/:interaction_id`
+
+Returns `204`. The interaction is removed from the timeline and memory references.
 
 ### 2.7 `POST /api/deals/:id/briefing`
 
@@ -142,6 +172,11 @@ Accepted aliases (snake_case): `generated_at`, `risk_level`, `customer_overview`
 - String items are tolerated for `previousConcerns` / `unresolvedObjections` / `recentDevelopments`.
 - `references[].interactionId` **must match `Interaction.id`** on the deal so citation chips can jump to
   and highlight the timeline entry.
+- The backend verifies model citations against stored interactions and only returns verified
+  references/evidence; invalid citations are dropped rather than failing the response.
+- Resolution notes (`resolved`, `approved`, `unblocked`, `cleared` in interaction content) clear
+  earlier open concerns/objections for the deal. A weak "blocked" note is tracked as an open
+  objection with medium severity; strong wording raises risk.
 
 ### 2.8 `POST /api/deals/:id/ask`
 
@@ -163,19 +198,58 @@ Response `200`:
 - `evidence` items may be plain interaction-ID strings instead of objects.
 - Accepted aliases: `response`/`text`/`message` for answer; `sources`/`citations` for evidence.
 
-### 2.9 `GET /api/intelligence` *(optional — powers fuller `/intelligence` page)*
+### 2.9 `GET /api/intelligence` *(implemented — powers `/intelligence`)*
 
 ```json
 {
-  "deals": [ /* Deal[] with openObjections count */ ],
-  "concerns": [ /* Concern[] across deals */ ],
-  "objections": [ /* Objection[] across deals */ ],
-  "interactions": [ /* Interaction[] across deals */ ]
+  "deals": [ /* DealSummary[] with openObjections count and risk_level */ ],
+  "concerns": [ /* Signal[] across deals, each with deal_id */ ],
+  "objections": [ /* Signal[] across deals, each with deal_id */ ],
+  "interactions": [ /* Interaction[] across deals with company_name */ ]
 }
 ```
 
-If absent, the page calls `GET /api/deals` only: "Deals needing attention" still works, while
-"Recurring concerns" and "Memory health" show an honest "needs `/api/intelligence`" state.
+The frontend also tolerates an older backend without this route (404 falls back to `GET /api/deals`
+and marks signal sections incomplete). Portfolio-level "Ask the portfolio" summaries are computed
+in the browser from the loaded deals, concerns and objections.
+
+### 2.10 Tasks and follow-ups
+
+`GET /api/tasks` returns all tasks ordered by `due_date` ascending (null dates last), then by `id`
+ascending.
+
+`POST /api/tasks` creates a task and returns `201`:
+
+```json
+{
+  "title": "Send the security documents",
+  "description": "Include the SOC 2 report.",
+  "deal_id": 12,
+  "due_date": "2027-01-20"
+}
+```
+
+`title` is required. `description` defaults to an empty string; `deal_id` and `due_date` are
+optional and may be null. A non-null `deal_id` must reference an existing deal; otherwise the
+request returns `404`.
+
+`PATCH /api/tasks/:task_id` applies a partial update to `title`, `description`, `deal_id`,
+`due_date`, or `status`. `deal_id` and `due_date` may be cleared with null. `status` is `open` or
+`done` and defaults to `open`. `DELETE /api/tasks/:task_id` returns `204`.
+
+All task responses have this shape:
+
+```json
+{
+  "id": 31,
+  "title": "Send the security documents",
+  "description": "Include the SOC 2 report.",
+  "deal_id": 12,
+  "due_date": "2027-01-20",
+  "status": "open",
+  "created_at": "2026-12-19T12:06:00Z"
+}
+```
 
 ---
 
@@ -193,14 +267,18 @@ If absent, the page calls `GET /api/deals` only: "Deals needing attention" still
 | `owner` | string | optional |
 | `industry`, `location`, `employees`, `website` | string | optional, shown in the deal header |
 | `summary` | string | optional one-liner shown under the header and on at-risk cards |
-| `healthScore` | number 0–100 | optional; drives the health bar (hidden as "not scored yet" if absent) |
+| `healthScore` | number 0–100 | optional; drives the health ring (hidden as "not scored yet" if absent; `0` is valid) |
+| `recordedStatus` | string | stored status from backend `recorded_status` / `status` |
+| `riskLevel` | string | `Low \| Medium \| High` derived from `risk_level`; High on an open deal displays `At Risk` |
+| `openConcerns` | number | optional count of open concerns |
 | `createdAt` | ISO date | optional |
 | `lastInteractionAt` | ISO date | optional; derived from latest interaction when possible |
 | `interactionCount` | number | optional; shown on the Deals table |
 | `openObjections` | number | optional; shown on at-risk cards |
 
 Accepted snake_case: `company_name`, `deal_value`, `deal_stage`, `deal_status`, `owner_name`,
-`health_score`, `created_at`, `last_interaction_at`, `interaction_count`, `open_objections`.
+`health_score`, `created_at`, `last_interaction_at`, `interaction_count`, `open_objections`,
+`open_concerns`, `recorded_status`, `risk_level`.
 
 ### Interaction
 | Field | Type | Notes |
@@ -216,12 +294,23 @@ Accepted snake_case: `company_name`, `deal_value`, `deal_stage`, `deal_status`, 
 | `tags` | string[] | optional |
 | `memoryStatus` | string | `synced \| pending \| failed` (defaults to `synced` if omitted) |
 
-### Concern
-`id`, `label`, `detail`, `category` (`security | budget | commercial | champion | compliance | general`),
-`severity` (`critical | high | medium | low`), `status` (`open | resolved`), `raisedAt`, `sourceInteractionIds[]`.
+### Concern / Signal
+`id`, `deal_id`, `label`, `detail`, `category` (`security | budget | commercial | champion | compliance | general`),
+`severity` (`critical | high | medium | low`), `status` (`open | resolved`), `raised_at`, `source_interaction_ids[]`.
 
-### Objection
-`id`, `label`, `status` (`open | resolved`), `raisedAt`, `owner`, `sourceInteractionIds[]`.
+### Objection / Signal
+`id`, `deal_id`, `label`, `detail`, `status` (`open | resolved`), `raised_at`, `owner`, `source_interaction_ids[]`, `severity`.
+
+### Task
+| Field | Type | Notes |
+| --- | --- | --- |
+| `id` | integer | required |
+| `title` | string | required |
+| `description` | string | defaults to `""` |
+| `deal_id` | integer or null | optional; unassigned when its deal is deleted |
+| `due_date` | `YYYY-MM-DD` or null | optional |
+| `status` | `open \| done` | defaults to `open` |
+| `created_at` | ISO datetime | required |
 
 ---
 

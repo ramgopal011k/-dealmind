@@ -26,6 +26,20 @@ class InteractionCreate(InteractionFields):
     date: AwareDatetime | None = None
 
 
+class InteractionUpdate(BaseModel):
+    """Partial edit of an interaction. Every field is optional."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    interaction_type: str | None = Field(
+        default=None, min_length=1, max_length=80,
+        validation_alias=AliasChoices("interaction_type", "type"),
+    )
+    title: str | None = Field(default=None, max_length=200)
+    content: str | None = Field(default=None, min_length=1, max_length=10_000)
+    date: AwareDatetime | None = None
+
+
 class Interaction(InteractionFields):
     id: int
     deal_id: int

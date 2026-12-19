@@ -10,6 +10,7 @@ export function useConnection() {
     mode,
     reason: connection.reason,
     baseUrl: connection.baseUrl,
+    configured: connection.configured,
     isDemo: mode === 'demo',
     isLive: mode === 'live',
     isConnecting: mode === 'connecting',

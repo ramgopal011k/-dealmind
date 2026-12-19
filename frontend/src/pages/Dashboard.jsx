@@ -17,14 +17,20 @@ import { useAsync } from '../lib/useAsync'
 import { useConnection } from '../lib/useConnection'
 import { getDashboard } from '../services/api'
 import {
+  CLOSED_STAGES,
   cx,
+  dealStatus,
+  fiscalQuarter,
   formatCompact,
   formatCurrency,
   formatDateShort,
   formatRelative,
   interactionLabel,
+  pluralize,
   stageTone,
   statusTone,
+  valueAtRisk,
+  weightedPipeline,
 } from '../lib/format'
 import { Badge, EmptyState, ErrorState, SectionCard, Skeleton, SkeletonRows } from '../components/primitives'
 
@@ -66,6 +72,39 @@ function MetricCard({ label, value, hint, icon: Icon, tone = 'neutral', loading 
   )
 }
 
+/** Ranks open deals that need attention, newest signal first. */
+function prioritizeDeals(openDeals, now = Date.now()) {
+  return openDeals
+    .map((d) => {
+      const reasons = []
+      const status = dealStatus(d)
+      if (status === 'At Risk') reasons.push('At risk')
+      if (status === 'Stalled') reasons.push('Stalled')
+      if (d.openObjections > 0) reasons.push(pluralize(d.openObjections, 'open objection'))
+      if (d.openConcerns > 0) reasons.push(pluralize(d.openConcerns, 'open concern'))
+      const last = d.lastInteractionAt ? new Date(d.lastInteractionAt).getTime() : 0
+      if (!last || now - last > 14 * 864e5) reasons.push('No activity in 14+ days')
+      const score =
+        (status === 'At Risk' ? 4 : status === 'Stalled' ? 3 : 0) + (d.openObjections || 0) * 2 + (d.openConcerns || 0)
+      return { deal: d, reasons, score }
+    })
+    .filter((p) => p.reasons.length > 0)
+    .sort((a, b) => b.score - a.score || (b.deal.value || 0) - (a.deal.value || 0))
+    .slice(0, 4)
+}
+
+function countNewThisMonth(deals, now = new Date()) {
+  return deals.filter((d) => {
+    if (!d.createdAt) return false
+    const created = new Date(d.createdAt)
+    return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear()
+  }).length
+}
+
+function todayLabel(now = new Date()) {
+  return now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })
+}
+
 function DealRow({ deal }) {
   return (
     <Link
@@ -88,8 +127,8 @@ function DealRow({ deal }) {
         <Badge tone={stageTone(deal.stage)}>{deal.stage}</Badge>
       </div>
       <div className="flex items-center justify-end gap-2">
-        <Badge tone={statusTone(deal.status)} dot>
-          {deal.status}
+        <Badge tone={statusTone(dealStatus(deal))} dot>
+          {dealStatus(deal)}
         </Badge>
         <span className="hidden text-[10.5px] text-ink-3 lg:inline">{formatRelative(deal.lastInteractionAt)}</span>
       </div>
@@ -110,23 +149,16 @@ export default function Dashboard() {
   const pipeline = data?.pipeline ?? []
   const interactions = data?.interactions ?? []
 
-  const openDeals = deals.filter((d) => !['Closed Won', 'Closed Lost'].includes(d.stage))
-  const pipelineValue =
-    metrics.pipelineValue || openDeals.reduce((sum, d) => sum + (d.value || 0), 0)
-  const atRisk = deals.filter((d) => d.status === 'At Risk')
-  const atRiskValue = atRisk.reduce((sum, d) => sum + (d.value || 0), 0)
-  const newThisMonth = deals.filter((d) => {
-    if (!d.createdAt) return false
-    const created = new Date(d.createdAt)
-    const now = new Date()
-    return created.getMonth() === now.getMonth() && created.getFullYear() === now.getFullYear()
-  }).length
+  const openDeals = deals.filter((d) => !CLOSED_STAGES.includes(d.stage))
+  const openDealsValue = openDeals.reduce((sum, d) => sum + (d.value || 0), 0)
+  const pipelineValue = metrics.pipelineValue || openDealsValue
+  const weightedValue = weightedPipeline(pipeline)
+  const atRisk = deals.filter((d) => !CLOSED_STAGES.includes(d.stage) && dealStatus(d) === 'At Risk')
+  const atRiskValue = valueAtRisk(deals)
+  const priorities = prioritizeDeals(openDeals)
+  const newThisMonth = countNewThisMonth(deals)
   const maxStageValue = Math.max(1, ...pipeline.map((p) => p.value || 0))
-  const today = new Date().toLocaleDateString('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  })
+  const today = todayLabel()
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-4">
@@ -167,6 +199,41 @@ export default function Dashboard() {
         </div>
       ) : (
         <>
+          {/* needs you today */}
+          {!loading && priorities.length > 0 && (
+            <SectionCard
+              title="Needs you today"
+              action={<Badge tone="warn">{pluralize(priorities.length, 'deal')}</Badge>}
+            >
+              <ul className="grid divide-y divide-line/70 md:grid-cols-2 md:divide-y-0">
+                {priorities.map(({ deal, reasons }, index) => (
+                  <li key={deal.id} className="border-line/70 md:border-b md:last:border-b-0">
+                    <Link to={`/deals/${deal.id}`} className="row-hover flex items-start gap-3 px-4 py-2.5">
+                      <span className="num mt-0.5 flex size-5 shrink-0 items-center justify-center rounded border border-line bg-[#15181c] text-[10px] font-semibold text-ink-2">
+                        {index + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="truncate text-[12.5px] font-medium text-ink">{deal.company}</span>
+                          <span className="num shrink-0 text-[11.5px] text-ink-2">{formatCompact(deal.value)}</span>
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <Badge tone={stageTone(deal.stage)}>{deal.stage}</Badge>
+                          {reasons.map((reason) => (
+                            <span key={reason} className="text-[10.5px] text-ink-3">
+                              {reason}
+                            </span>
+                          ))}
+                        </span>
+                      </span>
+                      <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-ink-3" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </SectionCard>
+          )}
+
           {/* metrics */}
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             <MetricCard
@@ -244,7 +311,11 @@ export default function Dashboard() {
             </SectionCard>
 
             {/* pipeline */}
-            <SectionCard title="Sales pipeline" className="xl:col-span-4" action={<Badge tone="neutral">Q4 FY26</Badge>}>
+            <SectionCard
+              title="Sales pipeline"
+              className="xl:col-span-4"
+              action={<Badge tone="neutral">{fiscalQuarter()}</Badge>}
+            >
               <div className="space-y-3 p-4">
                 {loading ? (
                   Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-8" />)
@@ -273,8 +344,10 @@ export default function Dashboard() {
                 )}
                 {!loading && pipeline.length > 0 && (
                   <div className="mt-1 flex items-center justify-between border-t border-line pt-3">
-                    <span className="text-[11px] text-ink-3">Weighted pipeline</span>
-                    <span className="num text-[12px] font-medium text-ink">{formatCompact(pipelineValue)}</span>
+                    <span className="text-[11px] text-ink-3" title="Pipeline value weighted by stage probability">
+                      Weighted pipeline
+                    </span>
+                    <span className="num text-[12px] font-medium text-ink">{formatCompact(weightedValue)}</span>
                   </div>
                 )}
               </div>
@@ -359,7 +432,9 @@ export default function Dashboard() {
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           <Badge tone={stageTone(deal.stage)}>{deal.stage}</Badge>
                           {typeof deal.openObjections === 'number' && deal.openObjections > 0 && (
-                            <span className="text-[10px] text-[#fb9aa6]">{deal.openObjections} open objections</span>
+                            <span className="text-[10px] text-[#fb9aa6]">
+                              {pluralize(deal.openObjections, 'open objection')}
+                            </span>
                           )}
                           <span className="ml-auto text-[10px] text-ink-3">{formatDateShort(deal.lastInteractionAt)}</span>
                         </div>

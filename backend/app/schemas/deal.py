@@ -24,6 +24,28 @@ class DealCreate(BaseModel):
     status: str = Field(min_length=1, max_length=80)
 
 
+class DealUpdate(BaseModel):
+    """Partial update. Only fields present in the request body are applied."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+
+    company_name: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        validation_alias=AliasChoices("company_name", "company"),
+    )
+    deal_value: Decimal | None = Field(
+        default=None,
+        ge=0,
+        max_digits=12,
+        decimal_places=2,
+        validation_alias=AliasChoices("deal_value", "value"),
+    )
+    stage: str | None = Field(default=None, min_length=1, max_length=80)
+    status: str | None = Field(default=None, min_length=1, max_length=80)
+
+
 class Deal(DealCreate):
     id: int
     created_at: datetime

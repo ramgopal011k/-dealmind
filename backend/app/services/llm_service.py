@@ -79,8 +79,12 @@ def verify_evidence(
     references = {}
     for citation in evidence:
         record = records.get(citation.interaction_id)
-        if record is None or not citation.quote.strip() or citation.quote not in record.content:
-            raise InvalidAIResponse
+        quote = citation.quote.strip()
+        # A single hallucinated or mis-quoted citation is dropped instead of
+        # failing the whole briefing/answer. Anything returned is still exact.
+        if record is None or not quote or citation.quote not in record.content:
+            logger.info("Dropped unverifiable AI citation for interaction %s", citation.interaction_id)
+            continue
         references.setdefault(record.id, InteractionReference(
             interaction_id=record.id, quote=citation.quote, date=record.timestamp,
             type=record.interaction_type,
@@ -94,7 +98,9 @@ class LLMService:
         self.client = None
         if settings.groq_api_key:
             self.client = Groq(
-                api_key=settings.groq_api_key.get_secret_value(), timeout=15.0, max_retries=0
+                api_key=settings.groq_api_key.get_secret_value(),
+                timeout=settings.groq_timeout_seconds,
+                max_retries=settings.groq_max_retries,
             )
 
     def close(self) -> None:
@@ -158,31 +164,42 @@ class LLMService:
             )
 
         result = self._complete(BriefingOutput, BRIEFING_PROMPT, deal, history)
-        suggestions = result.suggested_questions + result.recommendations
-        references = verify_evidence(
+        all_evidence = (
             result.overview
             + result.previous_concerns
             + result.unresolved_objections
             + result.recent_developments
-            + [item.evidence for item in suggestions],
-            history,
+            + [item.evidence for item in result.suggested_questions]
+            + [item.evidence for item in result.recommendations]
         )
+        references = verify_evidence(all_evidence, history)
+        kept = {(ref.interaction_id, ref.quote) for ref in references}
+
+        def valid(item: Evidence) -> bool:
+            return (item.interaction_id, item.quote) in kept
+
+        questions = [item.text for item in result.suggested_questions if valid(item.evidence)]
+        recommendations = [item.text for item in result.recommendations if valid(item.evidence)]
         return Briefing(
             deal_id=deal.id,
             generated_at=datetime.now(UTC),
             risk_level=risk_level,
-            customer_overview=" ".join([overview, *(f"“{item.quote}”" for item in result.overview)]),
+            customer_overview=" ".join(
+                [overview, *(f"“{item.quote}”" for item in result.overview if valid(item))]
+            ),
             previous_concerns=[
                 BriefingFinding(label=item.quote, source_interaction_ids=[str(item.interaction_id)])
-                for item in result.previous_concerns
+                for item in result.previous_concerns if valid(item)
             ],
             unresolved_objections=[
                 BriefingFinding(label=item.quote, source_interaction_ids=[str(item.interaction_id)])
-                for item in result.unresolved_objections
+                for item in result.unresolved_objections if valid(item)
             ],
-            recent_developments=[item.quote for item in result.recent_developments],
-            suggested_questions=[item.text for item in result.suggested_questions],
-            recommendations=[item.text for item in result.recommendations],
+            recent_developments=[
+                item.quote for item in result.recent_developments if valid(item)
+            ],
+            suggested_questions=questions,
+            recommendations=recommendations,
             supporting_interaction_ids=[ref.interaction_id for ref in references],
             references=references,
         )
@@ -195,8 +212,15 @@ class LLMService:
         evidence = verify_evidence(
             result.quotes + [item.evidence for item in result.suggestions], history
         )
-        lines = [f"“{item.quote}”" for item in result.quotes]
-        lines.extend(f"Suggested next step: {item.text}" for item in result.suggestions)
+        kept = {(ref.interaction_id, ref.quote) for ref in evidence}
+
+        def valid(item: Evidence) -> bool:
+            return (item.interaction_id, item.quote) in kept
+
+        lines = [f"“{item.quote}”" for item in result.quotes if valid(item)]
+        lines.extend(
+            f"Suggested next step: {item.text}" for item in result.suggestions if valid(item.evidence)
+        )
         return Answer(
             deal_id=deal.id,
             answer="\n".join(lines) or INSUFFICIENT_RECORDS,

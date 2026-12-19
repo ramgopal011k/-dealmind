@@ -6,16 +6,23 @@
  *
  * Modes
  *  - "live":  the backend answered the health probe; all calls hit the API.
- *  - "demo":  the backend is unreachable; clearly labelled fictional data is
- *             served from services/demo.js and persisted in localStorage.
+ *  - "demo":  no backend is configured (or it is unreachable); clearly labelled
+ *             fictional data is served from services/demo.js and kept in localStorage.
  *
- * The mode is never switched silently: `subscribe` notifies the UI so a banner
- * can tell the user which source they are looking at.
+ * The mode is never switched silently by a failed mutation: `subscribe` notifies
+ * the UI so a chip/banner can tell the user which source they are looking at.
  */
 
-import { demo } from './demo'
+import { demo } from './demo.js'
 
-export const API_BASE = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '')
+const env = import.meta.env ?? {}
+const configuredBase = env.VITE_API_BASE_URL
+// Without a configured backend, local development probes localhost:8000 while
+// production builds go straight to the interactive demo (no scary error banner).
+export const API_BASE = (
+  configuredBase || (env.DEV ? 'http://localhost:8000' : '')
+).replace(/\/$/, '')
+const API_KEY = env.VITE_API_KEY || ''
 
 export class ApiError extends Error {
   constructor(message, status, detail) {
@@ -42,6 +49,10 @@ export const connection = {
   get baseUrl() {
     return API_BASE
   },
+  /** True when a backend URL is configured/assumed, even if it is not reachable. */
+  get configured() {
+    return Boolean(API_BASE)
+  },
   subscribe(fn) {
     listeners.add(fn)
     return () => listeners.delete(fn)
@@ -57,12 +68,19 @@ function setMode(next, why = null) {
 
 /** One cheap request decides whether we talk to the backend or to demo data. */
 export async function connect() {
+  if (!API_BASE) {
+    setMode('demo', null)
+    return 'demo'
+  }
   const candidates = [`${API_BASE}/api/health`, `${API_BASE}/health`]
   for (const url of candidates) {
     try {
       const ctrl = new AbortController()
       const timer = setTimeout(() => ctrl.abort(), 1800)
-      const res = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } })
+      const res = await fetch(url, {
+        signal: ctrl.signal,
+        headers: { Accept: 'application/json', ...(API_KEY ? { 'X-API-Key': API_KEY } : {}) },
+      })
       clearTimeout(timer)
       if (res.ok) {
         setMode('live')
@@ -78,13 +96,40 @@ export async function connect() {
 
 /* --------------------------------------------------------------- request */
 
+function describeError(data, status) {
+  const detail = data?.detail ?? data?.message ?? data?.error
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail)) {
+    // FastAPI validation errors arrive as [{loc: ["body", "field"], msg: "..."}].
+    const messages = detail
+      .map((item) => {
+        if (typeof item === 'string') return item
+        const loc = Array.isArray(item?.loc)
+          ? item.loc.filter((part) => part !== 'body' && part !== 'query' && part !== 'path').join('.')
+          : ''
+        const msg = item?.msg || 'Invalid value'
+        return loc ? `${loc}: ${msg}` : msg
+      })
+      .filter(Boolean)
+    if (messages.length) return messages.join('; ')
+  }
+  if (detail && typeof detail === 'object') return JSON.stringify(detail)
+  if (typeof data === 'string' && data.trim() && data.length < 200) return data
+  return `Request failed with status ${status}`
+}
+
 async function request(path, { method = 'GET', body, timeout = 20000 } = {}) {
+  if (!API_BASE) throw new ApiError('No backend is configured for this build.', 0)
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeout)
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(API_KEY ? { 'X-API-Key': API_KEY } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     })
@@ -98,16 +143,17 @@ async function request(path, { method = 'GET', body, timeout = 20000 } = {}) {
       }
     }
     if (!res.ok) {
-      const detail =
-        (data && (data.detail || data.message || data.error)) || `Request failed with status ${res.status}`
-      throw new ApiError(typeof detail === 'string' ? detail : JSON.stringify(detail), res.status, data)
+      throw new ApiError(describeError(data, res.status), res.status, data)
     }
     return data
   } catch (err) {
     if (err instanceof ApiError) throw err
-    if (err.name === 'AbortError') throw new ApiError('The request timed out. The backend did not respond in time.', 0)
-    setMode('demo', `Lost connection to ${API_BASE}`)
-    throw new ApiError(`Cannot reach the DealMind API at ${API_BASE}.`, 0)
+    if (err.name === 'AbortError') {
+      throw new ApiError('The request timed out. The backend did not respond in time.', 0)
+    }
+    // Network failures are reported to the caller. They do not silently swap
+    // the data source underneath the user; connect() owns the mode decision.
+    throw new ApiError('Cannot reach the DealMind API. Check your connection and try again.', 0)
   } finally {
     clearTimeout(timer)
   }
@@ -127,21 +173,37 @@ const first = (obj, ...keys) => {
   return undefined
 }
 
+const CLOSED_STAGES = ['Closed Won', 'Closed Lost']
+
 export function normalizeDeal(raw = {}) {
+  const stage = first(raw, 'stage', 'deal_stage') ?? 'Discovery'
+  const recordedStatus = first(raw, 'recordedStatus', 'recorded_status') ?? first(raw, 'status', 'deal_status') ?? 'New'
+  const riskLevel = first(raw, 'riskLevel', 'risk_level') ?? null
+  const derivedAtRisk =
+    !CLOSED_STAGES.includes(stage) &&
+    riskLevel === 'High' &&
+    !['Won', 'Lost'].includes(recordedStatus)
+  const rawHealth = first(raw, 'healthScore', 'health_score')
+  const numericHealth = rawHealth === undefined || rawHealth === null || rawHealth === '' ? NaN : Number(rawHealth)
+  const owner = first(raw, 'owner', 'owner_name', 'assigned_to')
   return {
     id: String(first(raw, 'id', 'deal_id', '_id', 'uuid') ?? ''),
     company: first(raw, 'company', 'company_name', 'name', 'account') ?? 'Untitled deal',
     value: Number(first(raw, 'value', 'deal_value', 'amount', 'value_inr') ?? 0),
     currency: first(raw, 'currency') ?? 'INR',
-    stage: first(raw, 'stage', 'deal_stage') ?? 'Discovery',
-    status: first(raw, 'status', 'deal_status') ?? 'New',
-    owner: first(raw, 'owner', 'owner_name', 'assigned_to') ?? 'Unassigned',
+    stage,
+    // Effective status shown in the UI. `recordedStatus` is the stored value.
+    status: derivedAtRisk ? 'At Risk' : recordedStatus,
+    recordedStatus,
+    riskLevel,
+    owner: owner === undefined || owner === null || String(owner).trim() === '' ? null : String(owner),
     industry: first(raw, 'industry', 'sector') ?? '—',
     location: first(raw, 'location', 'region') ?? '—',
     employees: first(raw, 'employees', 'company_size') ?? '—',
     website: first(raw, 'website', 'domain') ?? '',
     summary: first(raw, 'summary', 'description', 'notes') ?? '',
-    healthScore: Number(first(raw, 'healthScore', 'health_score') ?? 0) || null,
+    // 0 is a valid score. Only a missing or non-numeric value means "not scored".
+    healthScore: Number.isFinite(numericHealth) ? numericHealth : null,
     createdAt: first(raw, 'createdAt', 'created_at') ?? null,
     lastInteractionAt:
       first(raw, 'lastInteractionAt', 'last_interaction_at', 'last_activity_at', 'updated_at') ?? null,
@@ -167,8 +229,23 @@ export function normalizeInteraction(raw = {}) {
   }
 }
 
+export function normalizeTask(raw = {}) {
+  const dealId = raw.dealId ?? raw.deal_id ?? null
+  const dueDate = raw.dueDate ?? raw.due_date ?? null
+  return {
+    id: String(first(raw, 'id', 'task_id', '_id') ?? ''),
+    title: first(raw, 'title') ?? '',
+    description: first(raw, 'description') ?? '',
+    dealId: dealId === null || dealId === '' ? null : String(dealId),
+    dueDate: dueDate || null,
+    status: first(raw, 'status') === 'done' ? 'done' : 'open',
+    createdAt: first(raw, 'createdAt', 'created_at') ?? null,
+  }
+}
+
 const normalizeConcern = (raw = {}) => ({
   id: String(first(raw, 'id', '_id') ?? ''),
+  dealId: String(first(raw, 'dealId', 'deal_id') ?? ''),
   label: first(raw, 'label', 'title', 'concern', 'text') ?? '',
   detail: first(raw, 'detail', 'description', 'summary') ?? '',
   category: first(raw, 'category', 'type') ?? 'general',
@@ -180,6 +257,7 @@ const normalizeConcern = (raw = {}) => ({
 
 const normalizeObjection = (raw = {}) => ({
   id: String(first(raw, 'id', '_id') ?? ''),
+  dealId: String(first(raw, 'dealId', 'deal_id') ?? ''),
   label: first(raw, 'label', 'title', 'objection', 'text') ?? '',
   status: (first(raw, 'status') ?? 'open').toLowerCase(),
   raisedAt: first(raw, 'raisedAt', 'raised_at', 'created_at') ?? null,
@@ -207,6 +285,7 @@ export function normalizeBriefing(raw = {}) {
       typeof c === 'string'
         ? { label: c, detail: '', sourceInteractionIds: [] }
         : {
+            id: first(c, 'id', '_id') ?? '',
             label: first(c, 'label', 'title', 'concern') ?? '',
             detail: first(c, 'detail', 'description') ?? '',
             severity: first(c, 'severity') ?? 'medium',
@@ -222,6 +301,7 @@ export function normalizeBriefing(raw = {}) {
         typeof o === 'string'
           ? { label: o, sourceInteractionIds: [] }
           : {
+              id: first(o, 'id', '_id') ?? '',
               label: first(o, 'label', 'title', 'objection') ?? '',
               sourceInteractionIds: first(o, 'sourceInteractionIds', 'source_interaction_ids') ?? [],
             },
@@ -317,6 +397,55 @@ export async function createDeal(payload) {
   return normalizeDeal(data.deal ?? data.data ?? data)
 }
 
+export async function updateDeal(id, payload) {
+  if (mode !== 'live') return demo.updateDeal(id, payload)
+  const body = {}
+  if (payload.company !== undefined) body.company = payload.company
+  if (payload.value !== undefined) body.value = Number(payload.value)
+  if (payload.stage !== undefined) body.stage = payload.stage
+  if (payload.status !== undefined) body.status = payload.status
+  const data = await request(`/api/deals/${encodeURIComponent(id)}`, { method: 'PATCH', body })
+  return normalizeDealDetail(data.deal ?? data.data ?? data)
+}
+
+export async function deleteDeal(id) {
+  if (mode !== 'live') return demo.deleteDeal(id)
+  await request(`/api/deals/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function getTasks() {
+  if (mode !== 'live') return demo.listTasks()
+  const data = await request('/api/tasks')
+  return arr(data, 'tasks', 'items', 'results').map(normalizeTask)
+}
+
+export async function createTask(payload) {
+  if (mode !== 'live') return demo.createTask(payload)
+  const body = { title: payload.title }
+  if (payload.description) body.description = payload.description
+  if (payload.dealId) body.deal_id = payload.dealId
+  if (payload.dueDate) body.due_date = payload.dueDate
+  const data = await request('/api/tasks', { method: 'POST', body })
+  return normalizeTask(data.task ?? data.data ?? data)
+}
+
+export async function updateTask(id, payload) {
+  if (mode !== 'live') return demo.updateTask(id, payload)
+  const body = {}
+  if (payload.title !== undefined) body.title = payload.title
+  if (payload.description !== undefined) body.description = payload.description
+  if (payload.dealId !== undefined) body.deal_id = payload.dealId
+  if (payload.dueDate !== undefined) body.due_date = payload.dueDate
+  if (payload.status !== undefined) body.status = payload.status
+  const data = await request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body })
+  return normalizeTask(data.task ?? data.data ?? data)
+}
+
+export async function deleteTask(id) {
+  if (mode !== 'live') return demo.deleteTask(id)
+  await request(`/api/tasks/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
 export async function getInteractions(dealId) {
   if (mode !== 'live') {
     const deal = await demo.getDeal(dealId)
@@ -339,6 +468,27 @@ export async function addInteraction(dealId, payload) {
   return normalizeInteraction(data.interaction ?? data.data ?? data)
 }
 
+export async function updateInteraction(dealId, interactionId, payload) {
+  if (mode !== 'live') return demo.updateInteraction(dealId, interactionId, payload)
+  const body = {}
+  if (payload.type !== undefined) body.type = payload.type
+  if (payload.title !== undefined) body.title = payload.title
+  if (payload.content !== undefined) body.content = payload.content
+  const data = await request(
+    `/api/deals/${encodeURIComponent(dealId)}/interactions/${encodeURIComponent(interactionId)}`,
+    { method: 'PATCH', body },
+  )
+  return normalizeInteraction(data.interaction ?? data.data ?? data)
+}
+
+export async function deleteInteraction(dealId, interactionId) {
+  if (mode !== 'live') return demo.deleteInteraction(dealId, interactionId)
+  await request(
+    `/api/deals/${encodeURIComponent(dealId)}/interactions/${encodeURIComponent(interactionId)}`,
+    { method: 'DELETE' },
+  )
+}
+
 export async function generateBriefing(dealId) {
   if (mode !== 'live') return demo.briefing(dealId)
   const data = await request(`/api/deals/${encodeURIComponent(dealId)}/briefing`, { method: 'POST' })
@@ -357,6 +507,22 @@ export async function askDealMind(dealId, question) {
 /** Portfolio-level view for /intelligence. */
 export async function getIntelligence() {
   if (mode !== 'live') return demo.intelligence()
-  const deals = await getDeals()
-  return { deals, concerns: [], objections: [], interactions: [] }
+  try {
+    const data = await request('/api/intelligence')
+    return {
+      deals: arr(data, 'deals').map(normalizeDeal),
+      concerns: arr(data, 'concerns').map(normalizeConcern),
+      objections: arr(data, 'objections').map(normalizeObjection),
+      interactions: arr(data, 'interactions').map(normalizeInteraction),
+      incomplete: false,
+    }
+  } catch (err) {
+    // Older backends do not expose /api/intelligence yet: still show the deals
+    // and mark the signal sections as unavailable rather than blanking the page.
+    if (err instanceof ApiError && err.status === 404) {
+      const deals = await getDeals()
+      return { deals, concerns: [], objections: [], interactions: [], incomplete: true }
+    }
+    throw err
+  }
 }

@@ -80,8 +80,10 @@ def test_frontend_create_timeline_search_and_dashboard(client):
     detail = client.get(path).json()
     assert detail["interactions"] == interactions
     assert detail["last_interaction_at"] == second.json()["timestamp"]
-    assert detail["status"] == "At Risk"
+    # Risk is reported separately; the stored status is never overwritten.
+    assert detail["status"] == "New"
     assert detail["recorded_status"] == "New"
+    assert detail["risk_level"] == "High"
     assert client.get(f"{path}/risks").json()[0]["source_interaction_ids"] == [
         str(item["id"]) for item in interactions
     ]
@@ -108,3 +110,63 @@ def test_interaction_accepts_optional_occurrence_date(client):
     assert stored.json()["timestamp"] == "2026-12-17T04:30:00Z"
     assert client.get(path).json() == [stored.json()]
     assert client.post(path, json={"content": "Missing timezone", "date": "2026-12-17T10:00:00"}).status_code == 422
+
+
+def test_edit_and_delete_deals_and_interactions(client):
+    deal = post_deal(client)
+    path = f"/api/deals/{deal['id']}"
+    updated = client.patch(path, json={"company": "Acme Renamed", "value": 99000, "stage": "Negotiation"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["company_name"] == "Acme Renamed"
+    assert updated.json()["deal_value"] == 99000
+    assert updated.json()["stage"] == "Negotiation"
+    assert updated.json()["status"] == deal["status"]
+    assert client.patch(path, json={"value": -5}).status_code == 422
+    assert client.patch("/api/deals/999", json={"stage": "Won"}).status_code == 404
+
+    created = post_note(client, deal["id"], "The buyer asked about security.")
+    note_path = f"{path}/interactions/{created['id']}"
+    edited = client.patch(note_path, json={"content": "The buyer approved the security plan.", "type": "call"})
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["content"] == "The buyer approved the security plan."
+    assert edited.json()["interaction_type"] == "call"
+    assert client.patch(note_path, json={"content": "  "}).status_code == 422
+    other = post_deal(client, company_name="Other")["id"]
+    assert client.patch(f"/api/deals/{other}/interactions/{created['id']}", json={"title": "x"}).status_code == 404
+
+    assert client.delete(note_path).status_code == 204
+    assert client.delete(note_path).status_code == 404
+    assert client.get(f"{path}/interactions").json() == []
+    assert client.delete(path).status_code == 204
+    assert client.get(path).status_code == 404
+    assert [item["id"] for item in client.get("/api/deals").json()] == [other]
+
+
+def test_risk_from_blocked_note_can_be_resolved_later(client):
+    deal_id = post_deal(client)["id"]
+    path = f"/api/deals/{deal_id}"
+    post_note(client, deal_id, "Legal is blocked until the DPA is reviewed.")
+    detail = client.get(path).json()
+    assert detail["status"] == "Open"  # stored status untouched
+    assert detail["risk_level"] == "Medium"
+    assert detail["open_objections"] == 1
+    post_note(client, deal_id, "Legal confirmed the DPA is resolved and approved.")
+    detail = client.get(path).json()
+    assert detail["open_objections"] == 0
+    assert detail["risk_level"] == "Low"
+    assert detail["status"] == "Open"
+    assert detail["recorded_status"] == "Open"
+
+
+def test_intelligence_endpoint_aggregates_portfolio(client):
+    first = post_deal(client)["id"]
+    second = post_deal(client, company_name="Beta Corp")["id"]
+    post_note(client, first, "The buyer asked about security and has not approved the review.")
+    post_note(client, first, "The buyer also raised concerns about compliance review timing.")
+    post_note(client, second, "Their legal team raised concerns about data residency.")
+    data = client.get("/api/intelligence").json()
+    assert {deal["id"] for deal in data["deals"]} == {first, second}
+    assert {signal["deal_id"] for signal in data["concerns"]} == {first, second}
+    assert {signal["deal_id"] for signal in data["objections"]} == {first}
+    assert len(data["interactions"]) == 3
+    assert {item["company_name"] for item in data["interactions"]} == {"Acme", "Beta Corp"}

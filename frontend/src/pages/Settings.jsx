@@ -25,7 +25,7 @@ function Row({ label, value, mono = false }) {
 }
 
 export default function Settings() {
-  const { mode, isDemo, isLive, baseUrl, reason, retry } = useConnection()
+  const { mode, isDemo, isLive, configured, baseUrl, reason, retry } = useConnection()
   const { push } = useToast()
   const [testing, setTesting] = useState(false)
 
@@ -34,12 +34,14 @@ export default function Settings() {
     const result = await retry()
     setTesting(false)
     push({
-      title: result === 'live' ? 'Backend connected' : 'Backend unreachable',
+      title: result === 'live' ? 'Backend connected' : 'Still in interactive demo',
       description:
         result === 'live'
           ? 'Live data is now served from the API.'
-          : 'Still in demo mode. Check that the API is running and CORS allows this origin.',
-      tone: result === 'live' ? 'success' : 'error',
+          : configured
+            ? 'The backend did not respond. Check that the API is running and CORS allows this origin.'
+            : 'No backend URL is configured for this build; sample data stays active.',
+      tone: result === 'live' ? 'success' : 'info',
     })
   }
 
@@ -59,14 +61,14 @@ export default function Settings() {
           </span>
           <div className="min-w-0 flex-1">
             <p className="text-[12.5px] font-medium text-ink">Northstar Sales</p>
-            <p className="text-[11px] text-ink-3">Enterprise workspace · hackathon demo</p>
+            <p className="text-[11px] text-ink-3">Local workspace · sample data</p>
           </div>
-          <Badge tone="brand">Owner</Badge>
+          <Badge tone="neutral">Local demo</Badge>
         </div>
         <div className="border-t border-line">
-          <Row label="Signed in as" value="Rhea Kapoor · rhea@northstar.example" />
-          <Row label="Seats" value="4 of 10 used" />
-          <Row label="Authentication" value="Not connected in this build" />
+          <Row label="Signed in as" value="Not signed in — no accounts in this build" />
+          <Row label="Seats" value="Not tracked" />
+          <Row label="Authentication" value="Not enabled (live backend supports an optional API key)" />
         </div>
       </SectionCard>
 
@@ -74,7 +76,7 @@ export default function Settings() {
         title="Backend connection"
         action={
           <Badge tone={isLive ? 'good' : isDemo ? 'warn' : 'neutral'} dot>
-            {isLive ? 'Live' : isDemo ? 'Demo mode' : 'Connecting'}
+            {isLive ? 'Live' : isDemo ? 'Interactive demo' : 'Connecting'}
           </Badge>
         }
       >
@@ -82,7 +84,7 @@ export default function Settings() {
           <div className="flex items-center gap-2">
             <Server className="size-3.5 text-ink-3" />
             <code className="min-w-0 flex-1 truncate rounded border border-line bg-[#0a0c0e] px-2 py-1 font-mono text-[11px] text-ink-2">
-              {baseUrl}
+              {baseUrl || 'Not configured — interactive demo'}
             </code>
             <button type="button" onClick={test} disabled={testing} className="btn btn-soft h-7 px-2 text-[11px]">
               {testing ? <Spinner className="size-3" /> : <RefreshCw className={cx('size-3', mode === 'connecting' && 'animate-spin')} />}
@@ -94,14 +96,16 @@ export default function Settings() {
             {isLive
               ? 'Every screen is reading from the backend API. Mutations are persisted server-side.'
               : isDemo
-                ? `${reason || 'The API did not respond'}. The app is running on labelled fictional sample data stored in this browser, so the demo keeps working without a backend.`
+                ? configured
+                  ? `${reason || 'The API did not respond'}. The app is running on labelled fictional sample data stored in this browser, so the demo keeps working without a backend.`
+                  : 'No backend URL is configured for this build, so the app is running on labelled fictional sample data stored in this browser. Set VITE_API_BASE_URL to connect a live backend.'
                 : 'Checking whether the backend is reachable…'}
           </p>
 
           <div className="rounded-md border border-line bg-[#0a0c0e] p-2.5">
             <p className="mb-1 text-[10px] font-medium tracking-wide text-ink-3 uppercase">Set the API base URL</p>
             <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-ink-2">
-              {`# frontend/.env\nVITE_API_BASE_URL=http://localhost:8000\n\n# then restart\nnpm run dev`}
+              {`# frontend/.env\nVITE_API_BASE_URL=http://localhost:8000\n# optional, when the backend sets API_KEY\nVITE_API_KEY=\n\n# then restart\nnpm run dev`}
             </pre>
           </div>
         </div>
@@ -112,7 +116,7 @@ export default function Settings() {
           <div className="min-w-0">
             <p className="text-[12px] font-medium text-ink">Reset sample workspace</p>
             <p className="mt-0.5 max-w-md text-[11px] leading-relaxed text-ink-3">
-              Restores the seeded Acme Technologies deal, interactions, concerns and objections. Only affects
+              Restores the sample deals, follow-ups, interactions, concerns and objections. Only affects
               demo data in this browser — the backend is never touched.
             </p>
           </div>
@@ -135,10 +139,10 @@ export default function Settings() {
       <SectionCard title="Not implemented yet">
         <ul className="divide-y divide-line/70">
           {[
-            { icon: BellOff, label: 'Notifications & alerts', detail: 'Endpoint not defined. The bell shows an honest empty state.' },
+            { icon: BellOff, label: 'Notifications & alerts', detail: 'No notifications endpoint yet. The bell shows an honest empty state.' },
             { icon: Users, label: 'Team management', detail: 'Invites, roles and seat billing are out of scope for this build.' },
-            { icon: Database, label: 'Editable deal fields', detail: 'Deal values and stages are set at creation; editing needs PATCH /api/deals/:id.' },
-            { icon: CircleAlert, label: 'Objection resolution', detail: 'Resolving an objection needs a PATCH endpoint; status is read-only today.' },
+            { icon: CircleAlert, label: 'Manual objection resolution', detail: 'Objections are derived from interaction notes; log a resolution note ("approved", "resolved") to clear them.' },
+            { icon: Database, label: 'Attachments & file storage', detail: 'Only text interactions are stored today.' },
           ].map(({ icon: Icon, label, detail }) => (
             <li key={label} className="flex items-start gap-2.5 px-4 py-2.5">
               <Icon className="mt-0.5 size-3.5 shrink-0 text-ink-3" />

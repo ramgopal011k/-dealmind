@@ -89,6 +89,12 @@ export default function BriefingPanel({ deal, briefing, status, error, onGenerat
   const loading = status === 'loading'
   const risk = RISK[(briefing?.riskLevel || '').toLowerCase()]
   const hasBriefing = status === 'success' && briefing
+  // Map each cited interaction to its position in the numbered reference list.
+  const refIndex = new Map((briefing?.references ?? []).map((ref, i) => [String(ref.interactionId), i + 1]))
+  const citeLabel = (id) => {
+    const number = refIndex.get(String(id))
+    return number ? `[${number}]` : undefined
+  }
 
   return (
     <section className="card relative overflow-hidden" aria-label="AI meeting briefing">
@@ -158,7 +164,8 @@ export default function BriefingPanel({ deal, briefing, status, error, onGenerat
           </div>
           <p className="mt-3 text-[10.5px] text-ink-3">
             {deal.interactions?.length ?? 0} interactions · {deal.concerns?.length ?? 0} concerns ·{' '}
-            {deal.objections?.filter((o) => o.status === 'open').length ?? 0} open objections in memory
+            {deal.objections?.filter((o) => o.status === 'open').length ?? 0} open objection
+            {(deal.objections?.filter((o) => o.status === 'open').length ?? 0) === 1 ? '' : 's'} in memory
           </p>
         </div>
       ) : (
@@ -194,7 +201,7 @@ export default function BriefingPanel({ deal, briefing, status, error, onGenerat
                           {c.detail && <p className="mt-0.5 text-[11px] leading-relaxed text-ink-3">{c.detail}</p>}
                           <div className="mt-1 flex flex-wrap items-center gap-1">
                             {(c.sourceInteractionIds ?? []).map((id) => (
-                              <CiteChip key={id} id={id} onClick={onCite} />
+                              <CiteChip key={id} id={id} label={citeLabel(id)} onClick={onCite} />
                             ))}
                             {c.status && c.status !== 'open' && <Badge tone="good">resolved</Badge>}
                           </div>
@@ -245,7 +252,7 @@ export default function BriefingPanel({ deal, briefing, status, error, onGenerat
                           <p className="text-[11.5px] leading-snug text-ink">{o.label}</p>
                           <div className="mt-1 flex flex-wrap gap-1">
                             {(o.sourceInteractionIds ?? []).map((id) => (
-                              <CiteChip key={id} id={id} onClick={onCite} />
+                              <CiteChip key={id} id={id} label={citeLabel(id)} onClick={onCite} />
                             ))}
                           </div>
                         </div>
@@ -306,11 +313,18 @@ export default function BriefingPanel({ deal, briefing, status, error, onGenerat
               <ul className="space-y-1.5">
                 {briefing.references.map((ref, i) => (
                   <li key={`${ref.interactionId}-${i}`} className="flex items-start gap-2">
-                    <CiteChip id={ref.interactionId} onClick={onCite} />
+                    <span className="num mt-px w-6 shrink-0 text-right text-[10.5px] font-semibold text-brand-2">
+                      [{i + 1}]
+                    </span>
                     <div className="min-w-0 flex-1">
-                      <p className="line-clamp-2 text-[11px] leading-relaxed text-ink-3">{ref.quote}</p>
+                      <div className="flex items-start gap-2">
+                        <CiteChip id={ref.interactionId} onClick={onCite} />
+                        <p className="line-clamp-2 flex-1 text-[11px] leading-relaxed text-ink-2">
+                          {ref.quote ? `“${ref.quote}”` : 'Linked interaction'}
+                        </p>
+                      </div>
                       {ref.date && (
-                        <p className="mt-0.5 text-[9.5px] text-ink-3">
+                        <p className="mt-0.5 pl-0.5 text-[9.5px] text-ink-3">
                           {interactionLabel(ref.type || '')} · {formatDate(ref.date)}
                         </p>
                       )}

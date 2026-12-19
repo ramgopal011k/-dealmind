@@ -119,7 +119,7 @@ def test_meeting_briefing_and_evidence_backed_answer(provider):
 
 
 @pytest.mark.parametrize("use_other_deal", [True, False])
-def test_rejects_invalid_citations(provider, use_other_deal):
+def test_invalid_citations_are_dropped_not_fatal(provider, use_other_deal):
     note_text = "The buyer asked about data retention."
 
     def respond(_request):
@@ -134,8 +134,31 @@ def test_rejects_invalid_citations(provider, use_other_deal):
         note_id = other_note["id"] if use_other_deal else note["id"]
         quote = note_text if use_other_deal else "The buyer approved the contract."
         response = client.post(f"/api/deals/{deal_id}/ask", json={"question": "What happened?"})
-        assert response.status_code == 502
-        assert response.json() == {"detail": "AI returned invalid evidence"}
+        assert response.status_code == 200, response.text
+        assert response.json()["answer"] == INSUFFICIENT_RECORDS
+        assert response.json()["evidence"] == []
+
+
+def test_partial_citations_keep_only_verified_evidence(provider):
+    note_text = "The buyer asked about data retention."
+    other_text = "The buyer asked about pricing."
+
+    def respond(_request):
+        return completion({"quotes": [
+            {"interaction_id": note_id, "quote": note_text},
+            {"interaction_id": note_id, "quote": "Never said this."},
+            {"interaction_id": other_id, "quote": other_text},
+        ], "suggestions": []})
+
+    with provider(respond) as client:
+        deal_id = post_deal(client)["id"]
+        note = post_note(client, deal_id, note_text)
+        other_id = post_deal(client, company_name="Other customer")["id"]
+        other_note = post_note(client, other_id, other_text)
+        note_id, other_id = note["id"], other_note["id"]
+        response = client.post(f"/api/deals/{deal_id}/ask", json={"question": "What happened?"})
+        assert response.status_code == 200
+        assert [ref["interaction_id"] for ref in response.json()["evidence"]] == [note_id]
 
 
 def test_ai_without_key_or_history(client):

@@ -20,8 +20,15 @@ class Settings(BaseSettings):
     sqlite_path: Path = Path("dealmind.sqlite3")
     groq_api_key: SecretStr | None = None
     groq_model: str = "openai/gpt-oss-20b"
+    groq_timeout_seconds: float = 30.0
+    groq_max_retries: int = 2
     hindsight_api_url: HttpUrl = HttpUrl("https://api.hindsight.ai")
     hindsight_api_key: SecretStr | None = None
+    # Optional shared secret. When set, every /api route except /api/health
+    # requires the `X-API-Key` header. Leave unset for local development.
+    api_key: SecretStr | None = None
+    # Sliding one-minute window per client address. 0 disables the limiter.
+    rate_limit_per_minute: int = 240
 
     @property
     def allowed_origins(self) -> list[str]:

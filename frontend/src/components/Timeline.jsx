@@ -5,13 +5,15 @@ import {
   Clock3,
   Mail,
   MessageSquare,
+  Pencil,
   Phone,
   Plus,
+  Trash2,
   Users,
 } from 'lucide-react'
-import { addInteraction } from '../services/api'
+import { addInteraction, deleteInteraction, updateInteraction } from '../services/api'
 import { cx, formatDate, formatTime, interactionLabel } from '../lib/format'
-import { Badge, EmptyState, Spinner, useToast } from './primitives'
+import { Badge, EmptyState, Field, Modal, Spinner, useToast } from './primitives'
 
 const TYPES = [
   { value: 'note', label: 'Note', icon: MessageSquare },
@@ -144,6 +146,58 @@ function Composer({ dealId, onSaved }) {
 export default function Timeline({ dealId, interactions = [], highlightId, highlightKey, onSaved }) {
   const [flash, setFlash] = useState(null)
   const itemRefs = useRef(new Map())
+  const { push } = useToast()
+  const [editing, setEditing] = useState(null)
+  const [editValues, setEditValues] = useState({ type: 'note', title: '', content: '' })
+  const [editSaving, setEditSaving] = useState(false)
+  const [editError, setEditError] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+
+  const openEdit = (item) => {
+    setEditError(null)
+    setEditing(item)
+    setEditValues({ type: item.type || 'note', title: item.title || '', content: item.content || '' })
+  }
+
+  const saveEdit = async (e) => {
+    e.preventDefault()
+    if (!editValues.content.trim()) {
+      setEditError('Content is required.')
+      return
+    }
+    setEditSaving(true)
+    setEditError(null)
+    try {
+      const updated = await updateInteraction(dealId, editing.id, {
+        type: editValues.type,
+        title: editValues.title.trim(),
+        content: editValues.content.trim(),
+      })
+      setEditing(null)
+      push({ title: 'Interaction updated', description: 'Changes saved and re-synced to memory.', tone: 'success' })
+      onSaved?.(updated)
+    } catch (err) {
+      setEditError(err?.message || 'Could not update the interaction.')
+    } finally {
+      setEditSaving(false)
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting) return
+    setDeleteBusy(true)
+    try {
+      await deleteInteraction(dealId, deleting.id)
+      setDeleting(null)
+      push({ title: 'Interaction deleted', description: 'Removed from the timeline and memory.', tone: 'success' })
+      onSaved?.(null)
+    } catch (err) {
+      push({ title: 'Could not delete interaction', description: err?.message || 'Please retry.', tone: 'error' })
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!highlightId) return
@@ -223,7 +277,27 @@ export default function Timeline({ dealId, interactions = [], highlightId, highl
                         {item.author ? ` · ${item.author}` : ''}
                       </p>
                     </div>
-                    <span className="font-mono text-[10px] text-ink-3">{item.id}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono text-[10px] text-ink-3">{item.id}</span>
+                      <button
+                        type="button"
+                        onClick={() => openEdit(item)}
+                        className="rounded p-1 text-ink-3 transition-colors hover:bg-[#1b1f24] hover:text-ink"
+                        aria-label={`Edit interaction ${item.id}`}
+                        title="Edit interaction"
+                      >
+                        <Pencil className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleting(item)}
+                        className="rounded p-1 text-ink-3 transition-colors hover:bg-[#2a1417] hover:text-[#fb9aa6]"
+                        aria-label={`Delete interaction ${item.id}`}
+                        title="Delete interaction"
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
                   </div>
 
                   <p className="mt-2 text-[12px] leading-[1.65] whitespace-pre-line text-ink-2">{item.content}</p>
@@ -242,6 +316,87 @@ export default function Timeline({ dealId, interactions = [], highlightId, highl
           })}
         </ol>
       )}
+
+      <Modal
+        open={Boolean(editing)}
+        onClose={() => !editSaving && setEditing(null)}
+        title="Edit interaction"
+        description={editing ? `Update interaction ${editing.id}. Edits are re-synced to memory.` : ''}
+      >
+        <form onSubmit={saveEdit} noValidate>
+          <div className="space-y-3.5">
+            <Field label="Type" htmlFor="edit-interaction-type">
+              <select
+                id="edit-interaction-type"
+                className="field"
+                value={editValues.type}
+                onChange={(e) => setEditValues((v) => ({ ...v, type: e.target.value }))}
+              >
+                {TYPES.map(({ value, label }) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Title" htmlFor="edit-interaction-title" hint="Optional short headline.">
+              <input
+                id="edit-interaction-title"
+                className="field"
+                value={editValues.title}
+                onChange={(e) => setEditValues((v) => ({ ...v, title: e.target.value }))}
+              />
+            </Field>
+            <Field label="Content" htmlFor="edit-interaction-content">
+              <textarea
+                id="edit-interaction-content"
+                rows={5}
+                className="field resize-y leading-relaxed"
+                value={editValues.content}
+                onChange={(e) => setEditValues((v) => ({ ...v, content: e.target.value }))}
+              />
+            </Field>
+            {editError && <p className="text-[11px] text-[#fb9aa6]">{editError}</p>}
+          </div>
+          <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3.5">
+            <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)} disabled={editSaving}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={editSaving}>
+              {editSaving ? <Spinner className="size-3.5" /> : <Pencil className="size-3.5" />}
+              {editSaving ? 'Saving…' : 'Save changes'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleting)}
+        onClose={() => !deleteBusy && setDeleting(null)}
+        title="Delete interaction"
+        description="This removes the interaction from the timeline and memory. This cannot be undone."
+        size="sm"
+      >
+        <p className="text-[12px] leading-relaxed text-ink-2">
+          Delete <span className="font-medium text-ink">{deleting?.title || interactionLabel(deleting?.type)}</span>
+          {deleting?.date ? ` from ${formatDate(deleting.date)}` : ''}?
+        </p>
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-line pt-3.5">
+          <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)} disabled={deleteBusy}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn"
+            style={{ background: '#2a1417', color: '#fb9aa6', borderColor: '#4d2229' }}
+            onClick={confirmDelete}
+            disabled={deleteBusy}
+          >
+            {deleteBusy ? <Spinner className="size-3.5" /> : <Trash2 className="size-3.5" />}
+            {deleteBusy ? 'Deleting…' : 'Delete interaction'}
+          </button>
+        </div>
+      </Modal>
     </section>
   )
 }

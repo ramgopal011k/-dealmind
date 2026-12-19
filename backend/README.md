@@ -1,9 +1,8 @@
 # DealMind backend
 
-Run from the repository root on Windows with Python 3.12 and Node.js installed.
+FastAPI + SQLAlchemy API for DealMind. Run from `backend/` with Python 3.12:
 
 ```powershell
-cd backend
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
@@ -11,26 +10,50 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Set `GROQ_API_KEY` in `backend/.env` before starting Uvicorn to enable briefing and Q&A for recorded interactions. The default model is `openai/gpt-oss-20b`. Model overrides must support strict structured outputs. [Groq quickstart](https://console.groq.com/docs/quickstart) · [Structured outputs](https://console.groq.com/docs/structured-outputs)
+Interactive API docs: `http://localhost:8000/docs`.
 
-In a second terminal, run the existing frontend from a full checkout of the backend branch.
+## Environment
 
-```powershell
-cd frontend
-npm ci
-npm run dev
+See `.env.example`. Highlights:
+
+| Variable | Purpose |
+| --- | --- |
+| `GROQ_API_KEY` | Required for AI briefing and Q&A on deals with interactions. |
+| `GROQ_MODEL` | Default `openai/gpt-oss-20b` (must support strict structured outputs). |
+| `GROQ_TIMEOUT_SECONDS` | Per-request Groq timeout (default `30`). |
+| `GROQ_MAX_RETRIES` | Retry count for transient Groq failures (default `2`). |
+| `SUPABASE_DB_URL` | Optional PostgreSQL connection string; otherwise SQLite. |
+| `SQLITE_PATH` | Default `dealmind.sqlite3` relative to the working directory. |
+| `HINDSIGHT_API_KEY` / `HINDSIGHT_API_URL` | Optional Hindsight memory indexing/recall. |
+| `API_KEY` | Optional shared secret. When set, every `/api` route except `/api/health` requires `X-API-Key`. |
+| `RATE_LIMIT_PER_MINUTE` | Per-client sliding one-minute limit (default `240`, `0` disables). Returns `429` + `Retry-After`. |
+| `CORS_ORIGINS` | Comma-separated allowed origins. Allows `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key`. |
+
+## Behaviour notes
+
+- Stored deal status is never overwritten by derived risk. `DealSummary` returns `recorded_status`,
+  `risk_level` (`Low`/`Medium`/`High`), `open_concerns`, `open_objections`, counts and last activity.
+- Editing/deleting deals and interactions is supported. Interaction edits re-sync to memory; a
+  resolution note (`resolved`, `approved`, `unblocked`, `cleared`) clears prior open concerns and
+  objections on the deal.
+- `/api/intelligence` returns portfolio deals, concerns, objections and recent interactions.
+- LLM output citations are verified against stored records; invalid citations are dropped and
+  only verified evidence is returned to the frontend.
+- SQLite is fine for local demos; use Supabase Postgres for durable shared deployments.
+
+## Docker
+
+```bash
+docker build -t dealmind-api ./backend
+docker run -p 8000:8000 \
+  -e GROQ_API_KEY=... \
+  -e SUPABASE_DB_URL=... \
+  -e API_KEY=... \
+  dealmind-api
 ```
 
-Open `http://localhost:5173` and confirm the UI shows a live connection. Create a deal, log a security concern, then log a second interaction giving the reason for a postponement. Generate a briefing, ask why the purchase was postponed, and click the evidence reference to jump to the recorded interaction. The API is also available at `http://localhost:8000/docs`.
+The image runs Uvicorn on `0.0.0.0:8000`. SQLite data lives inside the container at
+`/app/dealmind.sqlite3`; mount a volume or configure `SUPABASE_DB_URL`. Set `CORS_ORIGINS` to the
+deployed frontend origin and set `API_KEY` (matching frontend `VITE_API_KEY`) in production.
 
-## Storage and memory
-
-The default demo database is `backend/dealmind.sqlite3`. It persists across restarts on the same disk. To use Supabase PostgreSQL, set `SUPABASE_DB_URL` in `backend/.env` to the session pooler connection string from the Supabase Connect dialog. Include `sslmode=require` and use a database role permitted to create the `dealmind` schema and tables. Each storage mode has its own data. [Supabase connection options](https://supabase.com/docs/guides/database/connecting-to-postgres)
-
-Set `HINDSIGHT_API_KEY` in `backend/.env` and restart the API to enable Hindsight. `HINDSIGHT_API_URL` defaults to `https://api.hindsight.ai`. Each deal gets its own memory bank when a new note is indexed. The original note is saved first, so a failed Hindsight request still leaves the note available for briefing and Q&A. Existing notes stay available in the database. [Hindsight Python SDK](https://docs.hindsight.ai/cloud/python-sdk/)
-
-With Hindsight enabled, the API sends new interaction text and timestamps to Hindsight and can recall relevant original note IDs for a briefing or question. DealMind checks those IDs against the requested deal's database records and uses those records as evidence. Groq generates the briefing and answer, so it still needs its own key.
-
-The API binds to localhost for the demo. The application has no sign-in or authorization layer. Keep it on a trusted local connection and use sample interactions for demonstrations. With Groq enabled, the API sends recent interaction content and deal metadata to Groq for processing.
-
-[Frontend analysis](docs/FRONTEND_ANALYSIS.md) · [API contract](docs/API_CONTRACT.md)
+[Frontend](../frontend/README.md) · [API contract](../docs/API_CONTRACT.md)

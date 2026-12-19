@@ -3,17 +3,25 @@
  *
  * Used only when the backend API is unreachable. Everything the UI shows from
  * this file is clearly labelled as demo data in the interface. Mutations
- * (create deal, add interaction) persist to localStorage so the demo survives
- * a refresh.
+ * Mutations persist to localStorage so the demo survives a refresh.
  */
 
-const STORAGE_KEY = 'dealmind.demo.v3'
+const STORAGE_KEY = 'dealmind.demo.v4'
 
 const iso = (daysAgo, hour = 10, minute = 0) => {
   const d = new Date()
   d.setDate(d.getDate() - daysAgo)
   d.setHours(hour, minute, 0, 0)
   return d.toISOString()
+}
+
+const dateOffset = (days) => {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
 }
 
 const money = (value) =>
@@ -158,6 +166,78 @@ const seed = () => ({
       createdAt: iso(9),
       healthScore: 60,
       summary: 'Inbound from a webinar. First discovery call booked for next week.',
+    },
+    {
+      id: 'deal-meridian',
+      company: 'Meridian Motors',
+      value: 860000,
+      currency: 'INR',
+      stage: 'Qualification',
+      status: 'On Track',
+      owner: 'Rhea Kapoor',
+      industry: 'Automotive',
+      location: 'Chennai, IN',
+      employees: '4,200 employees',
+      website: 'meridianmotors.in',
+      createdAt: iso(18),
+      healthScore: 68,
+      summary:
+        'Qualified on a 1,200-seat after-sales pilot. Waiting on the dealer-network data owner to confirm scope.',
+    },
+    {
+      id: 'deal-pelican',
+      company: 'Pelican Air',
+      value: 540000,
+      currency: 'INR',
+      stage: 'Closed Lost',
+      status: 'Lost',
+      owner: 'Dev Sharma',
+      industry: 'Aviation',
+      location: 'Kochi, IN',
+      employees: '950 employees',
+      website: 'pelicanair.in',
+      createdAt: iso(120),
+      healthScore: 22,
+      summary: 'Lost to the incumbent on a bundled renewal. Revisit after their contract ends in October.',
+    },
+  ],
+
+  tasks: [
+    {
+      id: 'task-acme-security',
+      title: 'Send the security questionnaire',
+      description: 'Share the completed SIG Lite and compliance evidence with Sandeep.',
+      deal_id: 'deal-acme',
+      due_date: dateOffset(-1),
+      status: 'open',
+      created_at: iso(2),
+    },
+    {
+      id: 'task-northwind-redlines',
+      title: 'Check in on contract redlines',
+      description: 'Ask legal whether the revised terms are ready for review.',
+      deal_id: 'deal-northwind',
+      due_date: dateOffset(0),
+      status: 'open',
+      created_at: iso(1),
+    },
+    {
+      id: 'task-saffron-discovery',
+      title: 'Prepare discovery questions',
+      description: 'Tailor the first-call agenda to Saffron’s renewal process.',
+      deal_id: 'deal-saffron',
+      due_date: dateOffset(3),
+      status: 'open',
+      created_at: iso(0),
+    },
+    {
+      id: 'task-meridian-complete',
+      title: 'Confirm pilot scope',
+      description: 'The dealer-network data owner confirmed the initial scope.',
+      deal_id: 'deal-meridian',
+      due_date: null,
+      status: 'done',
+      created_at: iso(4),
     },
   ],
 
@@ -386,6 +466,44 @@ const seed = () => ({
       memoryStatus: 'synced',
       tags: ['inbound'],
     },
+    {
+      id: 'INT-2081',
+      dealId: 'deal-meridian',
+      type: 'call',
+      date: iso(16, 11),
+      duration: 28,
+      author: 'Rhea Kapoor',
+      title: 'Qualification — after-sales operations',
+      content:
+        'Meridian wants renewal and service-contract visibility for 1,200 after-sales seats. The dealer-network data owner must confirm which regions share a CRM before scope is signed off.',
+      memoryStatus: 'synced',
+      tags: ['qualification', 'scope'],
+    },
+    {
+      id: 'INT-2082',
+      dealId: 'deal-meridian',
+      type: 'email',
+      date: iso(5, 15),
+      author: 'Rhea Kapoor',
+      title: 'Region list requested',
+      content:
+        'Sent the proposed phase-one region list: South and West dealers first. Asked for confirmation of the data owner before the technical validation.',
+      memoryStatus: 'pending',
+      tags: ['scope', 'follow-up'],
+    },
+    {
+      id: 'INT-2091',
+      dealId: 'deal-pelican',
+      type: 'call',
+      date: iso(40, 12),
+      duration: 22,
+      author: 'Dev Sharma',
+      title: 'Loss review call',
+      content:
+        'Pelican renewed with the incumbent because it bundled maintenance into the existing contract. They asked us to reach out again before the October renewal window.',
+      memoryStatus: 'synced',
+      tags: ['closed-lost', 'renewal'],
+    },
   ],
 
   concerns: [
@@ -479,6 +597,17 @@ const seed = () => ({
       raisedAt: iso(12),
       sourceInteractionIds: ['INT-2011', 'INT-2012'],
     },
+    {
+      id: 'con-meridian-1',
+      dealId: 'deal-meridian',
+      label: 'Dealer-network data owner not confirmed',
+      detail: 'No named owner yet for the CRM data mapping; scope sign-off depends on it.',
+      category: 'champion',
+      severity: 'medium',
+      status: 'open',
+      raisedAt: iso(5),
+      sourceInteractionIds: ['INT-2081', 'INT-2082'],
+    },
   ],
 
   objections: [
@@ -559,6 +688,10 @@ function load() {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       cache = JSON.parse(raw)
+      if (!Array.isArray(cache.tasks)) {
+        cache.tasks = []
+        save(cache)
+      }
       return cache
     }
   } catch {
@@ -588,6 +721,57 @@ const uid = (prefix) => `${prefix}-${Math.random().toString(36).slice(2, 8)}`
 
 const byDateDesc = (a, b) => new Date(b.date) - new Date(a.date)
 
+const CONCERN_RE = /\b(concerns?|security review|compliance review|data residency)\b/i
+const OBJECTION_RE = /\b(unresolved|still pending|has not approved|blocked|blocker|will not proceed)\b/i
+const RESOLVED_RE = /\b(resolved|unblocked|approved|cleared)\b/i
+const NEGATION_RE = /\b(?:no|never|(?:was|were|did|is|are) not)\b/i
+
+/**
+ * Keep demo concerns/objections in step with edits the same way the backend
+ * does: resolution notes close open signals, and new risk wording creates one.
+ */
+function applyInteractionEffects(db, deal, item) {
+  const text = String(item.content || '')
+  const sourceIds = [item.id]
+  if (RESOLVED_RE.test(text) && !OBJECTION_RE.test(text) && !NEGATION_RE.test(text)) {
+    for (const signal of [...db.concerns, ...db.objections]) {
+      if (signal.dealId === deal.id && signal.status === 'open') {
+        signal.status = 'resolved'
+        signal.resolvedAt = item.date
+        signal.sourceInteractionIds = [...new Set([...(signal.sourceInteractionIds ?? []), ...sourceIds])]
+      }
+    }
+    return
+  }
+  const has = (list) =>
+    list.some((s) => s.dealId === deal.id && (s.sourceInteractionIds ?? []).includes(item.id))
+  if (CONCERN_RE.test(text) && !NEGATION_RE.test(text) && !has(db.concerns)) {
+    db.concerns.push({
+      id: uid('con'),
+      dealId: deal.id,
+      label: 'Concern mentioned',
+      detail: text,
+      category: 'general',
+      severity: 'medium',
+      status: 'open',
+      raisedAt: item.date,
+      sourceInteractionIds: sourceIds,
+    })
+  }
+  if (OBJECTION_RE.test(text) && !has(db.objections)) {
+    db.objections.push({
+      id: uid('obj'),
+      dealId: deal.id,
+      label: 'Possible unresolved objection',
+      detail: text,
+      status: 'open',
+      raisedAt: item.date,
+      owner: deal.owner || '',
+      sourceInteractionIds: sourceIds,
+    })
+  }
+}
+
 function dealWithMeta(deal, db) {
   const interactions = db.interactions.filter((i) => i.dealId === deal.id).sort(byDateDesc)
   return {
@@ -597,6 +781,25 @@ function dealWithMeta(deal, db) {
     openObjections: db.objections.filter((o) => o.dealId === deal.id && o.status === 'open').length,
     openConcerns: db.concerns.filter((c) => c.dealId === deal.id && c.status === 'open').length,
   }
+}
+
+function dealDetail(deal, db) {
+  return {
+    ...dealWithMeta(deal, db),
+    interactions: db.interactions.filter((i) => i.dealId === deal.id).sort(byDateDesc),
+    concerns: db.concerns.filter((c) => c.dealId === deal.id),
+    objections: db.objections.filter((o) => o.dealId === deal.id),
+  }
+}
+
+function findDeal(db, id) {
+  const deal = db.deals.find((d) => d.id === id)
+  if (!deal) {
+    const err = new Error('Deal not found')
+    err.status = 404
+    throw err
+  }
+  return deal
 }
 
 /* ---------------------------------------------------------------- queries */
@@ -623,10 +826,12 @@ export const demo = {
         ...i,
         company: deals.find((d) => d.id === i.dealId)?.company ?? 'Unknown',
       })),
-      pipeline: ['Discovery', 'Proposal', 'Negotiation', 'Closed Won'].map((stage) => {
-        const items = deals.filter((d) => d.stage === stage)
-        return { stage, count: items.length, value: items.reduce((s, d) => s + d.value, 0) }
-      }),
+      pipeline: ['Discovery', 'Qualification', 'Proposal', 'Negotiation', 'Closed Won', 'Closed Lost']
+        .map((stage) => {
+          const items = deals.filter((d) => d.stage === stage)
+          return { stage, count: items.length, value: items.reduce((s, d) => s + d.value, 0) }
+        })
+        .filter((row) => row.count > 0),
     }
   },
 
@@ -643,18 +848,7 @@ export const demo = {
   async getDeal(id) {
     await delay(200)
     const db = load()
-    const deal = db.deals.find((d) => d.id === id)
-    if (!deal) {
-      const err = new Error('Deal not found')
-      err.status = 404
-      throw err
-    }
-    return {
-      ...dealWithMeta(deal, db),
-      interactions: db.interactions.filter((i) => i.dealId === id).sort(byDateDesc),
-      concerns: db.concerns.filter((c) => c.dealId === id),
-      objections: db.objections.filter((o) => o.dealId === id),
-    }
+    return dealDetail(findDeal(db, id), db)
   },
 
   async createDeal(body) {
@@ -680,6 +874,85 @@ export const demo = {
     return dealWithMeta(deal, db)
   },
 
+  async updateDeal(id, body) {
+    await delay(280)
+    const db = load()
+    const deal = findDeal(db, id)
+    if (body.company !== undefined) deal.company = body.company
+    if (body.value !== undefined) deal.value = Number(body.value) || 0
+    if (body.stage !== undefined) deal.stage = body.stage
+    if (body.status !== undefined) deal.status = body.status
+    save(db)
+    return dealDetail(deal, db)
+  },
+
+  async deleteDeal(id) {
+    await delay(280)
+    const db = load()
+    findDeal(db, id)
+    db.deals = db.deals.filter((d) => d.id !== id)
+    db.interactions = db.interactions.filter((i) => i.dealId !== id)
+    db.concerns = db.concerns.filter((c) => c.dealId !== id)
+    db.objections = db.objections.filter((o) => o.dealId !== id)
+    save(db)
+  },
+
+  async listTasks() {
+    await delay(180)
+    return [...(load().tasks ?? [])].sort((a, b) => {
+      if (!a.due_date) return b.due_date ? 1 : 0
+      if (!b.due_date) return -1
+      return a.due_date.localeCompare(b.due_date)
+    })
+  },
+
+  async createTask(body) {
+    await delay(260)
+    const db = load()
+    const task = {
+      id: uid('task'),
+      title: body.title,
+      description: body.description || '',
+      deal_id: body.dealId || null,
+      due_date: body.dueDate || null,
+      status: 'open',
+      created_at: new Date().toISOString(),
+    }
+    db.tasks.unshift(task)
+    save(db)
+    return task
+  },
+
+  async updateTask(id, body) {
+    await delay(220)
+    const db = load()
+    const task = db.tasks.find((item) => item.id === id)
+    if (!task) {
+      const err = new Error('Task not found')
+      err.status = 404
+      throw err
+    }
+    if (body.title !== undefined) task.title = body.title
+    if (body.description !== undefined) task.description = body.description
+    if (body.dealId !== undefined) task.deal_id = body.dealId || null
+    if (body.dueDate !== undefined) task.due_date = body.dueDate || null
+    if (body.status !== undefined) task.status = body.status
+    save(db)
+    return task
+  },
+
+  async deleteTask(id) {
+    await delay(220)
+    const db = load()
+    if (!db.tasks.some((task) => task.id === id)) {
+      const err = new Error('Task not found')
+      err.status = 404
+      throw err
+    }
+    db.tasks = db.tasks.filter((task) => task.id !== id)
+    save(db)
+  },
+
   async addInteraction(dealId, body) {
     await delay(400)
     const db = load()
@@ -701,8 +974,49 @@ export const demo = {
       tags: body.tags || [],
     }
     db.interactions.unshift(item)
+    applyInteractionEffects(db, deal, item)
     save(db)
     return item
+  },
+
+  async updateInteraction(dealId, interactionId, body) {
+    await delay(260)
+    const db = load()
+    const item = db.interactions.find((i) => i.dealId === dealId && i.id === interactionId)
+    if (!item) {
+      const err = new Error('Interaction not found')
+      err.status = 404
+      throw err
+    }
+    if (body.type !== undefined) item.type = body.type
+    if (body.title !== undefined) item.title = body.title
+    if (body.content !== undefined) item.content = body.content
+    item.memoryStatus = 'pending'
+    applyInteractionEffects(db, findDeal(db, dealId), item)
+    save(db)
+    return item
+  },
+
+  async deleteInteraction(dealId, interactionId) {
+    await delay(260)
+    const db = load()
+    const exists = db.interactions.some((i) => i.dealId === dealId && i.id === interactionId)
+    if (!exists) {
+      const err = new Error('Interaction not found')
+      err.status = 404
+      throw err
+    }
+    db.interactions = db.interactions.filter((i) => !(i.dealId === dealId && i.id === interactionId))
+    const strip = (list) =>
+      list
+        .map((s) => ({
+          ...s,
+          sourceInteractionIds: (s.sourceInteractionIds ?? []).filter((sid) => sid !== interactionId),
+        }))
+        .filter((s) => s.dealId !== dealId || (s.sourceInteractionIds ?? []).length > 0)
+    db.concerns = strip(db.concerns)
+    db.objections = strip(db.objections)
+    save(db)
   },
 
   async briefing(dealId) {
@@ -812,6 +1126,26 @@ function buildBriefing(deal, db) {
         ? 'Medium'
         : 'Low'
 
+  const sourceIds = [
+    ...new Set([
+      ...concerns.flatMap((c) => c.sourceInteractionIds ?? []),
+      ...openObjections.flatMap((o) => o.sourceInteractionIds ?? []),
+      ...recent.map((i) => i.id),
+    ]),
+  ]
+  const byId = new Map(interactions.map((i) => [i.id, i]))
+  const references = sourceIds
+    .map((id) => byId.get(id))
+    .filter(Boolean)
+    .sort(byDateDesc)
+    .slice(0, 6)
+    .map((i) => ({
+      interactionId: i.id,
+      date: i.date,
+      type: i.type,
+      quote: i.content.split('. ').slice(0, 2).join('. '),
+    }))
+
   return {
     dealId: deal.id,
     generatedAt: new Date().toISOString(),
@@ -837,14 +1171,9 @@ function buildBriefing(deal, db) {
       label: o.label,
       sourceInteractionIds: o.sourceInteractionIds,
     })),
-    suggestedQuestions: [...new Set(suggestedQuestions)].slice(0, 4),
+    suggestedQuestions: [...new Set(suggestedQuestions)].slice(0, 5),
     recommendations,
-    references: recent.map((i) => ({
-      interactionId: i.id,
-      date: i.date,
-      type: i.type,
-      quote: i.content.split('. ').slice(0, 2).join('. '),
-    })),
+    references,
   }
 }
 
@@ -852,7 +1181,73 @@ const sev = (s) => ({ critical: 3, high: 2, medium: 1, low: 0 })[s] ?? 0
 
 /* --------------------------------------------------------------- Q&A engine */
 
+const dayLabel = (iso) =>
+  new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+
+/** Verbatim excerpt: whole content when short, otherwise the first two sentences. */
+const quoteOf = (interaction) => {
+  const text = String(interaction?.content || '').trim()
+  if (text.length <= 220) return text
+  const excerpt = text.split('. ').slice(0, 2).join('. ')
+  return excerpt.length < text.length ? `${excerpt.replace(/\.?$/, '')}…` : excerpt
+}
+
 const INTENTS = [
+  {
+    id: 'summary',
+    match: /summar|what happened|history|recap|overview|so far|catch me up|timeline|tell me about/i,
+    build: (deal, _hits, _concerns, _objections, all) => {
+      if (!all.length) return null
+      const ordered = [...all].sort((a, b) => new Date(a.date) - new Date(b.date))
+      const lines = ordered.map(
+        (i) => `• ${dayLabel(i.date)} — ${i.title || i.type} (${i.id}): ${quoteOf(i)}`,
+      )
+      return {
+        text: `${deal.company} has ${ordered.length} recorded interaction${ordered.length === 1 ? '' : 's'} at the ${deal.stage} stage:\n${lines.join('\n')}`,
+        sources: ordered,
+      }
+    },
+  },
+  {
+    id: 'risk',
+    match: /\brisk|at.risk|health|stuck|stalled|behind|danger|red flag|going wrong|why.*(lose|lost|slow)/i,
+    build: (deal, hits, concerns, objections) => {
+      const open = objections.filter((o) => o.status === 'open')
+      const ranked = [...concerns].sort((a, b) => sev(b.severity) - sev(a.severity))
+      if (!open.length && !ranked.length && !['At Risk', 'Stalled'].includes(deal.status)) return null
+      const lines = []
+      lines.push(
+        `Recorded status is “${deal.status}” with a health score of ${deal.healthScore ?? '—'} and ${open.length} open objection${open.length === 1 ? '' : 's'} out of ${objections.length} on record.`,
+      )
+      if (ranked.length) {
+        lines.push('Top concerns by severity:')
+        ranked.slice(0, 3).forEach((c) => lines.push(`• ${c.label} (${c.severity}) — ${c.detail}`))
+      }
+      if (open.length) {
+        lines.push('Still unresolved:')
+        open.slice(0, 3).forEach((o) => lines.push(`• ${o.label}`))
+      }
+      const quote = ranked[0]?.sourceInteractionIds?.[0]
+        ? hits.find((h) => h.id === ranked[0].sourceInteractionIds[0])
+        : hits[0]
+      if (quote) lines.push(`The strongest source is ${quote.id}: “${quoteOf(quote)}”`)
+      return { text: lines.join('\n'), sources: quote ? [quote] : hits }
+    },
+  },
+  {
+    id: 'actions',
+    match: /next step|action|follow.?up|what should i do|to.?do|recommend|how do i (unblock|close|win)/i,
+    build: (deal, hits, concerns, objections) => {
+      const ranked = [...concerns].sort((a, b) => sev(b.severity) - sev(a.severity))
+      const open = objections.filter((o) => o.status === 'open')
+      if (!ranked.length && !open.length) return null
+      const steps = ranked.slice(0, 3).map((c, idx) => `${idx + 1}. ${recommendationFor(c, deal)}`)
+      if (open.length && steps.length < 4) {
+        steps.push(`${steps.length + 1}. Close the objection “${open[0].label}” and confirm the outcome in writing.`)
+      }
+      return { text: `Suggested next steps for ${deal.company}:\n${steps.join('\n')}`, sources: hits }
+    },
+  },
   {
     id: 'security',
     match: /security|compliance|soc|iso|pen.?test|dpa|residency|data/i,
@@ -870,6 +1265,7 @@ const INTENTS = [
             ? 'Their legal team will not start review until that evidence lands, so treat it as a hard blocker rather than a nice-to-have.'
             : ''
         }`.trim(),
+        sources: hits,
       }
     },
   },
@@ -884,6 +1280,7 @@ const INTENTS = [
         text: `The purchase was postponed because ${c ? c.detail : 'the buyer froze new vendor spend.'} ${
           quote ? `In ${quote.id} the buyer said: “${quote.content.split('. ').slice(0, 2).join('. ')}.”` : ''
         } A 10-seat pilot funded from the existing budget is the only path that can move this quarter.`.trim(),
+        sources: quote ? [quote] : hits,
       }
     },
   },
@@ -899,6 +1296,7 @@ const INTENTS = [
         text: `A 10-seat pilot is the smallest thing ${deal.company} can approve from the existing budget without waiting for the Q1 FY27 cycle.${
           lead ? ` In ${lead.id}: “${lead.content.split('. ').slice(0, 2).join('. ')}.”` : ''
         } ${budget ? `It directly addresses the “${budget.label}” concern.` : ''} Bring a fixed 6-week scope and an ROI model to the next call.`,
+        sources: pilotNotes.length ? pilotNotes : hits,
       }
     },
   },
@@ -908,10 +1306,16 @@ const INTENTS = [
     build: (deal, hits, concerns, objections) => {
       const open = objections.filter((o) => o.status === 'open')
       if (!open.length) return null
+      const gate = open.find((o) => /soc|iso|security|compliance|pen.?test|dpa|legal/i.test(o.label))
       return {
         text: `${open.length} objection${open.length === 1 ? '' : 's'} remain open on ${deal.company}:\n${open
           .map((o) => `• ${o.label}`)
-          .join('\n')}\nThe security evidence request is the one that blocks everything else.`,
+          .join('\n')}\n${
+          gate
+            ? `“${gate.label}” is the gate that blocks everything else.`
+            : 'Assign an owner and a date to each item before the next call.'
+        }`,
+        sources: hits,
       }
     },
   },
@@ -919,16 +1323,38 @@ const INTENTS = [
     id: 'next-meeting',
     match: /next meeting|prepare|agenda|tomorrow|discuss|open with|brief/i,
     build: (deal, hits, concerns) => {
-      const top = [...concerns].sort((a, b) => sev(b.severity) - sev(a.severity))[0]
-      if (!top) return null
+      const ranked = [...concerns].sort((a, b) => sev(b.severity) - sev(a.severity))
+      const top = ranked[0]
+      if (!top) {
+        const recent = hits[0]
+        return recent
+          ? {
+              text: `No risks are recorded yet for ${deal.company}. Open the meeting by confirming what you heard in ${recent.id} (“${quoteOf(recent)}”) and agree the single next step with a date.`,
+              sources: [recent],
+            }
+          : null
+      }
+      const lead =
+        top.category === 'security'
+          ? 'Open with the security path: bring SOC 2 Type II, ISO 27001 and the latest pen-test summary, and send them to the security lead 24 hours before the call.'
+          : top.category === 'budget'
+            ? 'Open with the smallest thing they can approve now: a fixed-scope pilot funded from the current budget, with a short ROI model.'
+            : top.category === 'commercial'
+              ? 'Open with two commercial options instead of a discount, and ask which terms their procurement team can approve this quarter.'
+              : top.category === 'champion'
+                ? 'Open by confirming who now owns the budget and the decision, and ask for an introduction to that person.'
+                : `Open with the highest-risk item: ${top.label}.`
+      const next = ranked[1]
+      const quote = hits.find((h) => (top.sourceInteractionIds ?? []).includes(h.id)) ?? hits[0]
       return {
-        text: `Open with the pilot: a 10-seat, 6-week scope funded from the current budget. Then close the security gate — bring SOC 2 Type II, ISO 27001 and the pen-test summary and send them 24 hours ahead. Finish by agreeing the February date for the full rollout and who signs. The single highest-risk item is “${top.label}”.`,
+        text: `${lead}${next ? ` Then address “${next.label}”.` : ''} Finish by agreeing the next date and who signs. The single highest-risk item is “${top.label}”.${quote ? ` Source ${quote.id}: “${quoteOf(quote)}”` : ''}`,
+        sources: quote ? [quote] : hits,
       }
     },
   },
   {
     id: 'champion',
-    match: /champion|sponsor|stakeholder|contact|who.*(decide|sign|own|involved)/i,
+    match: /champion|sponsor|stakeholder|contact|who.*(decide|sign|own|involved|approve|budget|authority|pay)|decision.maker|budget authority/i,
     build: (deal, hits, concerns, objections) => {
       const roleSuffix = /\b(Lead|Team|Manager|Director|Officer|Executive|Engineering|Review|Model|Success|Head|Desk|Ops)\b/
       const fromNotes = hits
@@ -942,17 +1368,34 @@ const INTENTS = [
       if (!people.length && !champion) return null
       return {
         text: `The people on record for ${deal.company}: ${people.length ? people.slice(0, 6).join(', ') + '. ' : ''}Your account owner is ${deal.owner}.${champion ? ` Champion signal: ${champion.detail}` : ''} Confirm who holds budget authority before the next call — that is the gap that most often stalls a deal at this stage.`,
+        sources: hits,
       }
     },
   },
   {
     id: 'pricing',
-    match: /price|pricing|cost|commercial|discount|seat|value/i,
+    match: /price|pricing|cost|commercial|discount|seat|value|budget|how much/i,
     build: (deal, hits, concerns) => {
-      const c = concerns.find((x) => x.category === 'commercial')
-      if (!c) return null
+      const c = concerns.find((x) => x.category === 'commercial' || x.category === 'budget')
+      const quote = hits.find((h) => /price|pricing|per.?site|per.?seat|net-\d|₹|cost|budget|term/i.test(h.content))
+      if (!c && !quote) return null
       return {
-        text: `Commercial position: ${c.detail} The current proposal is ${money(deal.value)}. Prepare a fallback option instead of a discount so procurement has something to choose between.`,
+        text: c
+          ? `Commercial position on ${deal.company}: ${c.detail} The current proposal is ${money(deal.value)}.${quote ? ` ${quote.id}: “${quoteOf(quote)}”` : ''} Prepare a fallback option instead of a discount so procurement has something to choose between.`
+          : `No formal commercial concern is recorded on ${deal.company}. The closest pricing signal is ${quote.id}: “${quoteOf(quote)}”. The current proposal is ${money(deal.value)}.`,
+        sources: quote ? [quote] : hits,
+      }
+    },
+  },
+  {
+    id: 'competitor',
+    match: /compet|incumbent|alternative|versus|\bvs\b|other vendor|renewal window/i,
+    build: (deal, hits) => {
+      const quote = hits.find((h) => /compet|incumbent|alternative|other vendor|renewal|bundl/i.test(`${h.title} ${h.content}`))
+      if (!quote) return null
+      return {
+        text: `On competitive pressure for ${deal.company}, ${quote.id} is the relevant record: “${quoteOf(quote)}” Ask what would make them switch and whether the renewal window is fixed.`,
+        sources: [quote],
       }
     },
   },
@@ -976,19 +1419,41 @@ function answerQuestion(deal, db, question) {
   const context = hits.length ? hits : interactions.slice(0, 8)
   const evidenceFor = hits.length ? hits : interactions.slice(0, 2)
 
+  const sourced = (list) => {
+    const unique = []
+    list.filter(Boolean).forEach((item) => {
+      if (!unique.some((u) => u.id === item.id)) unique.push(item)
+    })
+    return unique.slice(0, 3)
+  }
+  const evidenceOf = (list) =>
+    list.map((i) => ({
+      interactionId: i.id,
+      date: i.date,
+      type: i.type,
+      snippet: quoteOf(i),
+    }))
+
   for (const intent of INTENTS) {
     if (!intent.match.test(question)) continue
-    const built = intent.build(deal, context, concerns, objections)
+    const built = intent.build(deal, context, concerns, objections, interactions)
     if (built) {
+      // Prefer the sources the intent explicitly relied on; otherwise cite the
+      // records whose IDs or quoted text actually appear in the answer.
+      const mentioned = interactions.filter((i) => built.text.includes(i.id))
+      const quoted = interactions.filter((i) => {
+        const quote = quoteOf(i)
+        const probe = quote.replace(/…$/, '').slice(0, 40)
+        return probe.length > 12 && built.text.includes(probe)
+      })
+      const explicit = built.sources ?? []
+      const chosen = explicit.length
+        ? sourced([...explicit, ...mentioned, ...quoted])
+        : sourced([...mentioned, ...quoted, ...evidenceFor])
       return {
         answer: built.text,
-        evidence: evidenceFor.map((i) => ({
-          interactionId: i.id,
-          date: i.date,
-          type: i.type,
-          snippet: i.content.split('. ').slice(0, 2).join('. '),
-        })),
-        confidence: hits.length ? 'high' : 'medium',
+        evidence: evidenceOf(chosen),
+        confidence: hits.length ? 'high' : chosen.length ? 'medium' : 'low',
       }
     }
   }
@@ -996,14 +1461,9 @@ function answerQuestion(deal, db, question) {
   if (hits.length) {
     return {
       answer: `Here is what the record shows for ${deal.company}:\n${hits
-        .map((h) => `• ${new Date(h.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} — ${h.title}: ${h.content.split('. ')[0]}.`)
+        .map((h) => `• ${dayLabel(h.date)} — ${h.title}: ${h.content.split('. ')[0]}.`)
         .join('\n')}\nAsk me about security, the budget freeze, pricing or the next meeting to go deeper.`,
-      evidence: hits.map((i) => ({
-        interactionId: i.id,
-        date: i.date,
-        type: i.type,
-        snippet: i.content.split('. ').slice(0, 2).join('. '),
-      })),
+      evidence: evidenceOf(hits),
       confidence: 'medium',
     }
   }

@@ -18,9 +18,11 @@ import {
   STAGES,
   STATUSES,
   cx,
+  dealStatus,
   formatCompact,
   formatCurrency,
   formatRelative,
+  ownerName,
   stageTone,
   statusTone,
 } from '../lib/format'
@@ -36,7 +38,7 @@ import {
   useToast,
 } from '../components/primitives'
 
-const FILTER_STAGES = ['All', 'Discovery', 'Proposal', 'Negotiation', 'Closed Won']
+const FILTER_STAGES = ['All', ...STAGES]
 
 function CreateDealForm({ onClose }) {
   const navigate = useNavigate()
@@ -218,9 +220,9 @@ export default function Deals() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     let list = deals.filter((d) => {
-      if (q && !`${d.company} ${d.owner} ${d.industry}`.toLowerCase().includes(q)) return false
+      if (q && !`${d.company} ${ownerName(d.owner)} ${d.industry}`.toLowerCase().includes(q)) return false
       if (stage !== 'All' && d.stage !== stage) return false
-      if (status !== 'All' && d.status !== status) return false
+      if (status !== 'All' && dealStatus(d) !== status) return false
       return true
     })
     list = [...list].sort((a, b) => {
@@ -412,7 +414,7 @@ export default function Deals() {
                         <div className="min-w-0">
                           <p className="truncate text-[12.5px] font-medium text-ink">{deal.company}</p>
                           <p className="truncate text-[10.5px] text-ink-3">
-                            {deal.owner}
+                            {ownerName(deal.owner)}
                             {deal.industry && deal.industry !== '—' ? ` · ${deal.industry}` : ''}
                           </p>
                         </div>
@@ -422,8 +424,8 @@ export default function Deals() {
                         <Badge tone={stageTone(deal.stage)}>{deal.stage}</Badge>
                       </div>
                       <div>
-                        <Badge tone={statusTone(deal.status)} dot>
-                          {deal.status}
+                        <Badge tone={statusTone(dealStatus(deal))} dot>
+                          {dealStatus(deal)}
                         </Badge>
                       </div>
                       <div className="min-w-0">
@@ -451,15 +453,15 @@ export default function Deals() {
                         </span>
                         <div className="min-w-0">
                           <p className="truncate text-[13px] font-medium text-ink">{deal.company}</p>
-                          <p className="truncate text-[10.5px] text-ink-3">{deal.owner}</p>
+                          <p className="truncate text-[10.5px] text-ink-3">{ownerName(deal.owner)}</p>
                         </div>
                       </div>
                       <p className="num shrink-0 text-[12px] text-ink-2">{formatCompact(deal.value)}</p>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <Badge tone={stageTone(deal.stage)}>{deal.stage}</Badge>
-                      <Badge tone={statusTone(deal.status)} dot>
-                        {deal.status}
+                      <Badge tone={statusTone(dealStatus(deal))} dot>
+                        {dealStatus(deal)}
                       </Badge>
                       <span className="ml-auto text-[10px] text-ink-3">{formatRelative(deal.lastInteractionAt)}</span>
                     </div>

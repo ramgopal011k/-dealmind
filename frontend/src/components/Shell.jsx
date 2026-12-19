@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import {
   Bell,
   ChevronsUpDown,
-  CircleAlert,
+  ClipboardCheck,
   Command,
   Database,
   LayoutDashboard,
@@ -47,13 +47,14 @@ function LogoMark({ size = 26 }) {
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/deals', label: 'Deals', icon: Users },
+  { to: '/tasks', label: 'Tasks', icon: ClipboardCheck },
   { to: '/intelligence', label: 'AI Intelligence', icon: Sparkles },
 ]
 
 /* ----------------------------------------------------------------- sidebar */
 
 function SidebarContent({ onNavigate }) {
-  const { isDemo, isLive, isConnecting, baseUrl, retry } = useConnection()
+  const { isDemo, isLive, isConnecting, baseUrl, configured, retry } = useConnection()
 
   return (
     <div className="flex h-full flex-col">
@@ -143,13 +144,13 @@ function SidebarContent({ onNavigate }) {
               )}
             />
             <span className="text-[11px] font-medium text-ink-2">
-              {isLive ? 'Live API connected' : isDemo ? 'Demo mode' : 'Connecting…'}
+              {isLive ? 'Live API connected' : isDemo ? 'Interactive demo' : 'Connecting…'}
             </span>
           </div>
-          <p className="mt-1 truncate font-mono text-[10px] text-ink-3" title={baseUrl}>
-            {isLive ? baseUrl.replace(/^https?:\/\//, '') : isDemo ? 'backend unreachable' : baseUrl}
+          <p className="mt-1 truncate font-mono text-[10px] text-ink-3" title={baseUrl || undefined}>
+            {isLive ? baseUrl.replace(/^https?:\/\//, '') : isDemo ? (configured ? 'backend unreachable' : 'sample data in this browser') : baseUrl}
           </p>
-          {!isLive && (
+          {!isLive && configured && (
             <button
               type="button"
               onClick={() => retry()}
@@ -162,10 +163,10 @@ function SidebarContent({ onNavigate }) {
         </div>
 
         <div className="flex items-center gap-2 rounded-lg px-1 py-1">
-          <Avatar name="Rhea Kapoor" size={26} />
+          <Avatar name="Guest" size={26} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11.5px] font-medium text-ink">Rhea Kapoor</p>
-            <p className="truncate text-[10px] text-ink-3">Account Executive</p>
+            <p className="truncate text-[11.5px] font-medium text-ink">Guest</p>
+            <p className="truncate text-[10px] text-ink-3">Not signed in · local demo</p>
           </div>
         </div>
       </div>
@@ -180,6 +181,7 @@ function GlobalSearch() {
   const [query, setQuery] = useState('')
   const [deals, setDeals] = useState([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState(null)
   const inputRef = useRef(null)
   const wrapRef = useRef(null)
   const navigate = useNavigate()
@@ -207,10 +209,11 @@ function GlobalSearch() {
   const load = async () => {
     if (deals.length || loading) return
     setLoading(true)
+    setLoadError(null)
     try {
       setDeals(await getDeals())
-    } catch {
-      setDeals([])
+    } catch (error) {
+      setLoadError(error?.message || 'Could not load deals. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -261,7 +264,18 @@ function GlobalSearch() {
             <span className="eyebrow">{query ? 'Results' : 'Recently active'}</span>
             <span className="text-[10px] text-ink-3">{loading ? 'Loading…' : `${results.length} deals`}</span>
           </div>
-          {results.length === 0 ? (
+          {loadError ? (
+            <div className="flex items-center justify-between gap-3 px-3 py-3" role="alert">
+              <p className="text-[11.5px] text-[#fb9aa6]">{loadError}</p>
+              <button
+                type="button"
+                onClick={load}
+                className="shrink-0 text-[11px] font-medium text-brand-2 hover:underline"
+              >
+                Retry
+              </button>
+            </div>
+          ) : results.length === 0 ? (
             <p className="px-3 py-4 text-[12px] text-ink-3">
               {loading ? 'Loading deals…' : 'No deals match that search.'}
             </p>
@@ -314,12 +328,20 @@ function Notifications() {
   const ref = useRef(null)
 
   useEffect(() => {
+    if (!open) return
     const onClick = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [])
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
 
   return (
     <div ref={ref} className="relative">
@@ -331,7 +353,6 @@ function Notifications() {
         className="relative flex size-8 items-center justify-center rounded-md border border-transparent text-ink-2 transition-colors hover:border-line hover:bg-[#14171b] hover:text-ink"
       >
         <Bell className="size-4" />
-        <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-brand" />
       </button>
       {open && (
         <div className="animate-fade-up absolute right-0 z-50 mt-2 w-72 overflow-hidden rounded-lg border border-line-2 bg-[#101215] shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]">
@@ -367,12 +388,20 @@ function UserMenu() {
   const { isDemo } = useConnection()
 
   useEffect(() => {
+    if (!open) return
     const onClick = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
     document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [])
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onClick)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
 
   return (
     <div ref={ref} className="relative">
@@ -383,15 +412,15 @@ function UserMenu() {
         aria-expanded={open}
         className="flex items-center gap-2 rounded-md border border-transparent p-0.5 transition-colors hover:border-line"
       >
-        <Avatar name="Rhea Kapoor" size={27} />
+        <Avatar name="Guest" size={27} />
       </button>
       {open && (
         <div className="animate-fade-up absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-lg border border-line-2 bg-[#101215] shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]">
           <div className="flex items-center gap-2.5 border-b border-line px-3 py-3">
-            <Avatar name="Rhea Kapoor" size={32} />
+            <Avatar name="Guest" size={32} />
             <div className="min-w-0">
-              <p className="truncate text-[12px] font-medium text-ink">Rhea Kapoor</p>
-              <p className="truncate text-[10.5px] text-ink-3">rhea@northstar.example</p>
+              <p className="truncate text-[12px] font-medium text-ink">Guest</p>
+              <p className="truncate text-[10.5px] text-ink-3">No account connected</p>
             </div>
           </div>
           <div className="p-1">
@@ -468,38 +497,85 @@ function Topbar({ onOpenMenu, title }) {
 
 /* ------------------------------------------------------------------- shell */
 
-function DemoBanner() {
-  const { isDemo, reason, retry, mode } = useConnection()
+function DemoBar() {
+  const { isDemo, reason, retry, mode, configured } = useConnection()
+  const { push } = useToast()
   const [retrying, setRetrying] = useState(false)
 
   if (!isDemo) return null
 
   return (
-    <div className="border-b border-[#4a3a17] bg-[#1c1709]">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-2 lg:px-6">
-        <span className="flex items-center gap-1.5 text-[11.5px] font-medium text-[#f7c46c]">
-          <CircleAlert className="size-3.5" />
-          Demo mode
-        </span>
-        <span className="text-[11.5px] text-[#c9ab74]">
-          {reason || 'Backend unavailable'} — every deal, interaction and AI answer below is fictional sample
-          data saved in this browser.
+    <div className="border-b border-line bg-[#0d0f12]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1.5 lg:px-6">
+        <span className="text-[11px] font-medium text-brand-2">Interactive demo</span>
+        <span className="text-[11px] text-ink-3">
+          {configured && reason
+            ? 'Backend unreachable — showing sample data saved in this browser.'
+            : 'Sample data is stored in this browser only.'}
         </span>
         <button
           type="button"
-          disabled={retrying}
-          onClick={async () => {
-            setRetrying(true)
-            await retry()
-            setRetrying(false)
+          onClick={() => {
+            resetDemoData()
+            push({ title: 'Demo data reset', description: 'Sample deals restored.', tone: 'info' })
+            setTimeout(() => window.location.reload(), 250)
           }}
-          className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-[#f7c46c] hover:underline disabled:opacity-60"
+          className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-ink-2 transition-colors hover:text-ink"
         >
-          <RefreshCw className={cx('size-3', (retrying || mode === 'connecting') && 'animate-spin')} />
-          Retry
+          <Database className="size-3" />
+          Reset demo data
         </button>
+        {configured && (
+          <button
+            type="button"
+            disabled={retrying}
+            onClick={async () => {
+              setRetrying(true)
+              await retry()
+              setRetrying(false)
+            }}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-ink-2 hover:text-ink disabled:opacity-60"
+          >
+            <RefreshCw className={cx('size-3', (retrying || mode === 'connecting') && 'animate-spin')} />
+            Retry backend
+          </button>
+        )}
       </div>
     </div>
+  )
+}
+
+const MOBILE_NAV = [
+  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/deals', label: 'Deals', icon: Users },
+  { to: '/tasks', label: 'Tasks', icon: ClipboardCheck },
+  { to: '/intelligence', label: 'AI', icon: Sparkles },
+  { to: '/settings', label: 'Settings', icon: Settings },
+]
+
+function MobileNav() {
+  return (
+    <nav
+      aria-label="Mobile navigation"
+      className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-line bg-[#0a0b0d]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+    >
+      {MOBILE_NAV.map(({ to, label, icon: Icon, end }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end={end}
+          className={({ isActive }) =>
+            cx(
+              'flex h-14 flex-col items-center justify-center gap-0.5 text-[10.5px] font-medium transition-colors',
+              isActive ? 'text-brand-2' : 'text-ink-3 hover:text-ink',
+            )
+          }
+        >
+          <Icon className="size-4" />
+          {label}
+        </NavLink>
+      ))}
+    </nav>
   )
 }
 
@@ -507,6 +583,7 @@ const TITLES = [
   { match: /^\/$/, title: 'Dashboard' },
   { match: /^\/deals\/[^/]+/, title: 'Deal details' },
   { match: /^\/deals/, title: 'Deals' },
+  { match: /^\/tasks/, title: 'Tasks' },
   { match: /^\/intelligence/, title: 'AI Intelligence' },
   { match: /^\/settings/, title: 'Settings' },
 ]
@@ -546,11 +623,11 @@ export default function Shell() {
 
       <div className="flex min-h-dvh min-w-0 flex-col">
         <Topbar onOpenMenu={() => setMenuOpen(true)} title={title} />
-        <DemoBanner />
-        <main className="min-w-0 flex-1 px-4 pt-5 pb-10 lg:px-6 lg:pt-6">
+        <DemoBar />
+        <main className="min-w-0 flex-1 px-4 pt-5 pb-24 lg:px-6 lg:pt-6 lg:pb-10">
           <Outlet />
         </main>
-        <footer className="border-t border-line px-4 py-3 lg:px-6">
+        <footer className="hidden border-t border-line px-4 py-3 lg:block lg:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-ink-3">
             <span className="flex items-center gap-1.5">
               <Command className="size-3" />
@@ -561,6 +638,7 @@ export default function Shell() {
           </div>
         </footer>
       </div>
+      <MobileNav />
     </div>
   )
 }
