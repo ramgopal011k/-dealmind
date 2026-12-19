@@ -1,7 +1,4 @@
-from fastapi.testclient import TestClient
-
-from app.main import create_app
-from conftest import DEAL_INPUT, post_deal, post_note
+from conftest import DEAL_INPUT, client_for_user, post_deal, post_note
 
 
 def test_health_and_cors(client):
@@ -9,16 +6,19 @@ def test_health_and_cors(client):
     headers = {
         "Origin": "http://localhost:5173",
         "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "Content-Type",
+        "Access-Control-Request-Headers": "Content-Type, Authorization, apikey",
     }
     response = client.options("/api/deals", headers=headers)
     assert response.headers["access-control-allow-origin"] == headers["Origin"]
+    allowed_headers = response.headers["access-control-allow-headers"].lower()
+    assert "authorization" in allowed_headers
+    assert "apikey" in allowed_headers
     response = client.options("/api/deals", headers={**headers, "Origin": "https://other.test"})
     assert "access-control-allow-origin" not in response.headers
 
 
 def test_deals_and_notes_persist_across_app_startup(settings):
-    with TestClient(create_app(settings)) as client:
+    with client_for_user(settings) as client:
         assert client.get("/api/deals").json() == []
         deal = post_deal(client)
         other_deal = post_deal(client, company_name="Other customer")
@@ -28,7 +28,7 @@ def test_deals_and_notes_persist_across_app_startup(settings):
         second = post_note(client, deal["id"], "Purchase postponed until the security review.")
         post_note(client, other_deal["id"], "Separate customer record.")
 
-    with TestClient(create_app(settings)) as client:
+    with client_for_user(settings) as client:
         summaries = client.get("/api/deals").json()
         assert [item["id"] for item in summaries] == [other_deal["id"], deal["id"]]
         assert summaries[1]["interaction_count"] == 2

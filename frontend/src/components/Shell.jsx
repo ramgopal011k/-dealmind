@@ -7,6 +7,7 @@ import {
   Command,
   Database,
   LayoutDashboard,
+  LogOut,
   Menu,
   Plus,
   RefreshCw,
@@ -21,6 +22,7 @@ import { useConnection } from '../lib/useConnection'
 import { getDeals } from '../services/api'
 import { resetDemoData } from '../services/demo'
 import { Avatar, Badge, useToast } from './primitives'
+import { useAuth } from '../auth/context'
 
 /* -------------------------------------------------------------------- logo */
 
@@ -55,6 +57,8 @@ const NAV = [
 
 function SidebarContent({ onNavigate }) {
   const { isDemo, isLive, isConnecting, baseUrl, configured, retry } = useConnection()
+  const { user } = useAuth()
+  const accountName = user?.email || 'Guest'
 
   return (
     <div className="flex h-full flex-col">
@@ -163,10 +167,10 @@ function SidebarContent({ onNavigate }) {
         </div>
 
         <div className="flex items-center gap-2 rounded-lg px-1 py-1">
-          <Avatar name="Guest" size={26} />
+          <Avatar name={accountName} size={26} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[11.5px] font-medium text-ink">Guest</p>
-            <p className="truncate text-[10px] text-ink-3">Not signed in · local demo</p>
+            <p className="truncate text-[11.5px] font-medium text-ink">{accountName}</p>
+            <p className="truncate text-[10px] text-ink-3">{user ? 'Supabase account' : 'Demo · not signed in'}</p>
           </div>
         </div>
       </div>
@@ -386,6 +390,8 @@ function UserMenu() {
   const navigate = useNavigate()
   const { push } = useToast()
   const { isDemo } = useConnection()
+  const { user, signOut } = useAuth()
+  const accountName = user?.email || 'Guest'
 
   useEffect(() => {
     if (!open) return
@@ -412,15 +418,15 @@ function UserMenu() {
         aria-expanded={open}
         className="flex items-center gap-2 rounded-md border border-transparent p-0.5 transition-colors hover:border-line"
       >
-        <Avatar name="Guest" size={27} />
+        <Avatar name={accountName} size={27} />
       </button>
       {open && (
         <div className="animate-fade-up absolute right-0 z-50 mt-2 w-60 overflow-hidden rounded-lg border border-line-2 bg-[#101215] shadow-[0_30px_80px_-30px_rgba(0,0,0,1)]">
           <div className="flex items-center gap-2.5 border-b border-line px-3 py-3">
-            <Avatar name="Guest" size={32} />
+            <Avatar name={accountName} size={32} />
             <div className="min-w-0">
-              <p className="truncate text-[12px] font-medium text-ink">Guest</p>
-              <p className="truncate text-[10.5px] text-ink-3">No account connected</p>
+              <p className="truncate text-[12px] font-medium text-ink">{accountName}</p>
+              <p className="truncate text-[10.5px] text-ink-3">{user ? 'Signed in with Supabase' : 'Demo · not signed in'}</p>
             </div>
           </div>
           <div className="p-1">
@@ -449,9 +455,27 @@ function UserMenu() {
                 Reset demo data
               </button>
             )}
+            {user && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const { error } = await signOut()
+                  if (error) {
+                    push({ title: 'Could not sign out', description: error.message, tone: 'error' })
+                    return
+                  }
+                  setOpen(false)
+                  navigate('/login', { replace: true })
+                }}
+                className="row-hover flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] text-ink-2 hover:text-ink"
+              >
+                <LogOut className="size-3.5" />
+                Sign out
+              </button>
+            )}
           </div>
-          <div className="border-t border-line px-3 py-2 text-[10.5px] text-ink-3">
-            Auth is not connected in this build
+          <div className="border-t border-line px-3 py-2 text-[10.5px] text-ink-3" role="status">
+            {user ? 'Session secured by Supabase' : 'Interactive demo · no account signed in'}
           </div>
         </div>
       )}

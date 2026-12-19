@@ -25,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.settings = settings
         database = Database(settings)
         try:
             database.initialize()
@@ -77,7 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.allowed_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Accept", "X-API-Key"],
+        allow_headers=["Content-Type", "Accept", "X-API-Key", "Authorization", "apikey"],
     )
     api.include_router(deals.router, prefix="/api")
     api.include_router(interactions.router, prefix="/api")

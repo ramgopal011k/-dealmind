@@ -2,12 +2,27 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
+  createApiHeaders,
   normalizeBriefing,
   normalizeDeal,
   normalizeDealDetail,
   normalizeInteraction,
   normalizeTask,
 } from './api.js'
+
+test('createApiHeaders sends Supabase access tokens as bearer credentials', () => {
+  assert.deepEqual(createApiHeaders({ token: 'access-token', apiKey: '' }), {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    Authorization: 'Bearer access-token',
+  })
+})
+
+test('createApiHeaders omits authorization when no session token exists', () => {
+  const headers = createApiHeaders({ token: null, apiKey: '' })
+  assert.equal(headers.Authorization, undefined)
+  assert.equal(headers.Accept, 'application/json')
+})
 
 test('normalizeTask maps the task contract to the UI shape', () => {
   const task = normalizeTask({

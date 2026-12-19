@@ -1,12 +1,10 @@
 from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from app.main import create_app
 from app.schemas.ai import Answer
 from app.services import memory_service
-from conftest import post_deal, post_note
+from conftest import client_for_user, post_deal, post_note
 
 
 class FakeHindsight:
@@ -37,7 +35,7 @@ class FakeHindsight:
 def test_hindsight_recall_prioritizes_original_evidence_for_only_one_deal(monkeypatch, settings):
     monkeypatch.setattr(memory_service, "Hindsight", FakeHindsight)
     configured = settings.model_copy(update={"hindsight_api_key": SecretStr("test-hindsight-key")})
-    with TestClient(create_app(configured)) as client:
+    with client_for_user(configured) as client:
         fake = client.app.state.memory.client
         deal_id = post_deal(client)["id"]
         other_id = post_deal(client, company_name="Another deal")["id"]
@@ -73,7 +71,7 @@ def test_hindsight_recall_prioritizes_original_evidence_for_only_one_deal(monkey
 def test_hindsight_timeout_keeps_the_original_and_falls_back(monkeypatch, settings):
     monkeypatch.setattr(memory_service, "Hindsight", FakeHindsight)
     configured = settings.model_copy(update={"hindsight_api_key": SecretStr("test-hindsight-key")})
-    with TestClient(create_app(configured)) as client:
+    with client_for_user(configured) as client:
         client.app.state.memory.client.fail = True
         deal_id = post_deal(client)["id"]
         record = post_note(client, deal_id, "The buyer asked for the security documentation.")

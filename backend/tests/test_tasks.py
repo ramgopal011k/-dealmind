@@ -1,7 +1,4 @@
-from fastapi.testclient import TestClient
-
-from app.main import create_app
-from conftest import post_deal
+from conftest import client_for_user, post_deal
 
 
 def test_create_and_list_tasks_ordered_by_due_date_then_id(client):
@@ -37,12 +34,12 @@ def test_create_and_list_tasks_ordered_by_due_date_then_id(client):
 
 
 def test_tasks_persist_across_app_startup(settings):
-    with TestClient(create_app(settings)) as client:
+    with client_for_user(settings) as client:
         created = client.post(
             "/api/tasks", json={"title": "Persist follow-up", "due_date": "2027-01-20"}
         ).json()
 
-    with TestClient(create_app(settings)) as client:
+    with client_for_user(settings) as client:
         assert client.get("/api/tasks").json() == [created]
 
 

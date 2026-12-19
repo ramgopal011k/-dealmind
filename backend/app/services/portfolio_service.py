@@ -118,10 +118,10 @@ def assess_deal(deal: Deal, history: list[Interaction], now: datetime) -> DealDe
 
 
 def load_portfolio(
-    database: Database, now: datetime, search: str = ""
+    database: Database, now: datetime, user_id: str, search: str = ""
 ) -> tuple[list[DealDetail], list[Interaction]]:
-    rows = database.list_deals(search)
-    history = database.list_portfolio_interactions([deal.id for deal in rows])
+    rows = database.list_deals(user_id, search)
+    history = database.list_portfolio_interactions(user_id, [deal.id for deal in rows])
     by_deal = defaultdict(list)
     for record in history:
         by_deal[record.deal_id].append(record)
@@ -140,9 +140,9 @@ def _recent_interactions(history: list[Interaction], companies: dict[int, str]) 
     ]
 
 
-def build_dashboard(database: Database) -> Dashboard:
+def build_dashboard(database: Database, user_id: str) -> Dashboard:
     now = datetime.now(UTC)
-    deals, history = load_portfolio(database, now)
+    deals, history = load_portfolio(database, now, user_id)
     deals.sort(key=lambda deal: (deal.last_interaction_at or deal.created_at, deal.id), reverse=True)
     companies = {deal.id: deal.company_name for deal in deals}
     stage_totals = defaultdict(list)
@@ -171,9 +171,9 @@ def build_dashboard(database: Database) -> Dashboard:
     )
 
 
-def build_intelligence(database: Database) -> PortfolioIntelligence:
+def build_intelligence(database: Database, user_id: str) -> PortfolioIntelligence:
     now = datetime.now(UTC)
-    deals, history = load_portfolio(database, now)
+    deals, history = load_portfolio(database, now, user_id)
     deals.sort(key=lambda deal: (deal.last_interaction_at or deal.created_at, deal.id), reverse=True)
     companies = {deal.id: deal.company_name for deal in deals}
     return PortfolioIntelligence(

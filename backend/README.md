@@ -18,6 +18,8 @@ See `.env.example`. Highlights:
 
 | Variable | Purpose |
 | --- | --- |
+| `SUPABASE_URL` | Supabase project URL. Required to verify access tokens for API routes. |
+| `SUPABASE_ANON_KEY` | Supabase anon/public key sent as `apikey` during token verification. Never use a service-role key. |
 | `GROQ_API_KEY` | Required for AI briefing and Q&A on deals with interactions. |
 | `GROQ_MODEL` | Default `openai/gpt-oss-20b` (must support strict structured outputs). |
 | `GROQ_TIMEOUT_SECONDS` | Per-request Groq timeout (default `30`). |
@@ -27,7 +29,15 @@ See `.env.example`. Highlights:
 | `HINDSIGHT_API_KEY` / `HINDSIGHT_API_URL` | Optional Hindsight memory indexing/recall. |
 | `API_KEY` | Optional shared secret. When set, every `/api` route except `/api/health` requires `X-API-Key`. |
 | `RATE_LIMIT_PER_MINUTE` | Per-client sliding one-minute limit (default `240`, `0` disables). Returns `429` + `Retry-After`. |
-| `CORS_ORIGINS` | Comma-separated allowed origins. Allows `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key`. |
+| `CORS_ORIGINS` | Comma-separated allowed origins. Allows `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key, Authorization, apikey`. |
+
+Every `/api` route except `/api/health` requires a Supabase access token in
+`Authorization: Bearer <access-token>`. The API validates it with Supabase Auth and uses the
+returned user UUID to isolate deals and tasks; legacy rows without an owner remain inaccessible.
+Configure the frontend `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for the same Supabase project.
+If Supabase Auth configuration is missing or unavailable, protected requests fail closed with
+`503`. The optional `API_KEY` remains an additional shared-secret check, not a replacement for
+Supabase authentication.
 
 ## Behaviour notes
 
@@ -46,6 +56,8 @@ See `.env.example`. Highlights:
 ```bash
 docker build -t dealmind-api ./backend
 docker run -p 8000:8000 \
+  -e SUPABASE_URL=... \
+  -e SUPABASE_ANON_KEY=... \
   -e GROQ_API_KEY=... \
   -e SUPABASE_DB_URL=... \
   -e API_KEY=... \
@@ -54,6 +66,6 @@ docker run -p 8000:8000 \
 
 The image runs Uvicorn on `0.0.0.0:8000`. SQLite data lives inside the container at
 `/app/dealmind.sqlite3`; mount a volume or configure `SUPABASE_DB_URL`. Set `CORS_ORIGINS` to the
-deployed frontend origin and set `API_KEY` (matching frontend `VITE_API_KEY`) in production.
+deployed frontend origin. Set `API_KEY` only when using an additional shared-secret check.
 
 [Frontend](../frontend/README.md) · [API contract](../docs/API_CONTRACT.md)

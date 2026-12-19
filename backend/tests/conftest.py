@@ -1,8 +1,11 @@
+from contextlib import contextmanager
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import create_app
+from app.auth import get_current_user_id
 
 
 DEAL_INPUT = {
@@ -11,6 +14,8 @@ DEAL_INPUT = {
     "stage": "Evaluation",
     "status": "Open",
 }
+USER_A = "11111111-1111-4111-8111-111111111111"
+USER_B = "22222222-2222-4222-8222-222222222222"
 
 
 @pytest.fixture
@@ -26,8 +31,26 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def client(settings):
-    with TestClient(create_app(settings)) as client:
+def authenticated_client(settings):
+    def create(user_id=USER_A):
+        client = TestClient(create_app(settings))
+        client.app.dependency_overrides[get_current_user_id] = lambda: user_id
+        return client
+
+    return create
+
+
+@pytest.fixture
+def client(authenticated_client):
+    with authenticated_client() as client:
+        yield client
+
+
+@contextmanager
+def client_for_user(settings, user_id=USER_A):
+    client = TestClient(create_app(settings))
+    client.app.dependency_overrides[get_current_user_id] = lambda: user_id
+    with client:
         yield client
 
 

@@ -68,11 +68,11 @@ class MemoryService:
         if self.client is not None:
             await self.client.aclose()
 
-    async def sync(self, database: Database, record: Interaction) -> Interaction:
+    async def sync(self, database: Database, user_id: str, record: Interaction) -> Interaction:
         if self.client is None:
             return record
         try:
-            bank_id = await run_in_threadpool(database.ensure_memory_bank, record.deal_id)
+            bank_id = await run_in_threadpool(database.ensure_memory_bank, user_id, record.deal_id)
             try:
                 result = await self.client.aretain(
                     bank_id=bank_id,
@@ -84,19 +84,22 @@ class MemoryService:
             except HINDSIGHT_ERRORS as error:
                 logger.warning("Hindsight retain failed (%s)", type(error).__name__)
                 status = "failed"
-            return await run_in_threadpool(database.update_memory_status, record.id, status)
+            updated = await run_in_threadpool(
+                database.update_memory_status, user_id, record.id, status
+            )
+            return updated or record
         except SQLAlchemyError as error:
             # The original interaction has already committed and can still be used.
             logger.warning("Hindsight sync state could not be recorded (%s)", type(error).__name__)
             return record
 
     async def context(
-        self, database: Database, deal_id: int, history: list[Interaction], query: str
+        self, database: Database, user_id: str, deal_id: int, history: list[Interaction], query: str
     ) -> list[Interaction]:
         if self.client is None or not history:
             return original_history(history)
         try:
-            bank_id = await run_in_threadpool(database.get_memory_bank, deal_id)
+            bank_id = await run_in_threadpool(database.get_memory_bank, user_id, deal_id)
             if bank_id is None:
                 return original_history(history)
             response = await wait_for(

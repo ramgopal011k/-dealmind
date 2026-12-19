@@ -19,23 +19,36 @@ Copy `.env.example` to `.env`:
 
 ```bash
 VITE_API_BASE_URL=http://localhost:8000
+# Supabase project credentials — required whenever the API is live
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-public-anon-key
 # optional — only when the backend sets API_KEY
 VITE_API_KEY=
 ```
 
-- With `VITE_API_BASE_URL` set, the app probes `GET /api/health` at startup and, if reachable,
-  reads and writes live data.
+- With `VITE_API_BASE_URL` set, the app probes `GET /api/health` at startup. When the API is live,
+  both Supabase settings are required: signed-in users' Supabase access tokens are sent as
+  `Authorization: Bearer <access-token>` on every API request. Signed-out users are redirected to
+  the sign-in page; the live API is never queried without a session.
+- The sign-in page supports email/password sign-in, account registration, password-reset email and
+  updating a password from its recovery link. Configure the Supabase project's allowed redirect URLs
+  to include the frontend origin.
 - A production build **without** `VITE_API_BASE_URL` skips probing and opens the labelled
   **Interactive demo** directly. Demo data is fictional, seeded in `src/services/demo.js` and saved
   in `localStorage` under `dealmind.demo.v4`; reset it from the top bar or Settings.
 - If a configured backend is unreachable, the app stays on labelled demo data and shows Retry.
-  Failed live requests surface an error; they never silently flip the data source.
+  If the backend is reachable but Supabase credentials are missing, the app blocks access to live
+  data and displays a configuration error. Failed live requests surface an error; they never
+  silently flip the data source.
 
 ## Structure
 
 ```
 src/
-  services/api.js        all endpoints, normalisers (camelCase + snake_case), connection state, demo fallback
+  auth/
+    supabase.js          configured Supabase browser client
+    AuthGate.jsx         session restore, route protection, auth-change handling
+  services/api.js        all endpoints, bearer auth, normalisers, connection state, demo fallback
   services/demo.js       seeded workspace + local briefing/answer engine + demo store
   lib/format.js          INR formatting (en-IN), dates, relative time, status/weighted-pipeline helpers
   lib/useAsync.js        loading/success/error/reload helper (ignores stale responses)
@@ -48,7 +61,7 @@ src/
     AskPanel.jsx         Ask DealMind chat with streaming demo answers, evidence chips, confidence, retry
     Cite.jsx             citation chip that jumps to an interaction
   pages/
-    Dashboard.jsx  Deals.jsx  DealDetail.jsx  Intelligence.jsx  Settings.jsx  NotFound.jsx
+    Auth.jsx  Dashboard.jsx  Deals.jsx  DealDetail.jsx  Intelligence.jsx  Settings.jsx  NotFound.jsx
 ```
 
 ## Behaviour notes
@@ -74,9 +87,10 @@ src/
 ## Deployment
 
 `vercel.json` configures the Vite build and SPA rewrites for Vercel; `public/_redirects` covers
-Netlify. Set `VITE_API_BASE_URL` (and optional `VITE_API_KEY`) as build-time environment variables.
+Netlify. Set `VITE_API_BASE_URL`, `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` as build-time
+environment variables for live API deployments (plus optional `VITE_API_KEY` if required).
 
 ## Known gaps
 
-Notifications, accounts/team management, attachments, pagination and a light theme are not
-implemented. Demo mode uses a deterministic local engine, not an LLM.
+Notifications, account profile editing, team management, attachments, pagination and a light theme
+are not implemented. Demo mode uses a deterministic local engine, not an LLM.

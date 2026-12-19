@@ -47,6 +47,8 @@ class DealUpdate(BaseModel):
 
 
 class Deal(DealCreate):
+    model_config = ConfigDict(extra="ignore")
+
     id: int
     created_at: datetime
 

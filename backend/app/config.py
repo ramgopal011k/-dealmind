@@ -16,6 +16,8 @@ class Settings(BaseSettings):
         "http://localhost:3000,http://127.0.0.1:3000,"
         "http://localhost:5173,http://127.0.0.1:5173"
     )
+    supabase_url: HttpUrl | None = None
+    supabase_anon_key: SecretStr | None = None
     supabase_db_url: SecretStr | None = None
     sqlite_path: Path = Path("dealmind.sqlite3")
     groq_api_key: SecretStr | None = None

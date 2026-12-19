@@ -14,6 +14,7 @@ import { useConnection } from '../lib/useConnection'
 import { resetDemoData } from '../services/demo'
 import { cx } from '../lib/format'
 import { Badge, SectionCard, Spinner, useToast } from '../components/primitives'
+import { useAuth } from '../auth/context'
 
 function Row({ label, value, mono = false }) {
   return (
@@ -26,6 +27,7 @@ function Row({ label, value, mono = false }) {
 
 export default function Settings() {
   const { mode, isDemo, isLive, configured, baseUrl, reason, retry } = useConnection()
+  const { user } = useAuth()
   const { push } = useToast()
   const [testing, setTesting] = useState(false)
 
@@ -50,7 +52,7 @@ export default function Settings() {
       <div>
         <h1 className="text-[20px] font-semibold tracking-[-0.025em] text-ink">Settings</h1>
         <p className="mt-0.5 text-[12px] text-ink-3">
-          Workspace, data source and keyboard shortcuts. Account editing is not part of this build.
+          Workspace, account, data source and keyboard shortcuts.
         </p>
       </div>
 
@@ -66,9 +68,9 @@ export default function Settings() {
           <Badge tone="neutral">Local demo</Badge>
         </div>
         <div className="border-t border-line">
-          <Row label="Signed in as" value="Not signed in — no accounts in this build" />
+          <Row label="Signed in as" value={user?.email || 'Not signed in · interactive demo'} />
           <Row label="Seats" value="Not tracked" />
-          <Row label="Authentication" value="Not enabled (live backend supports an optional API key)" />
+          <Row label="Authentication" value={user ? 'Supabase email/password' : 'Not signed in · demo only'} />
         </div>
       </SectionCard>
 
@@ -103,9 +105,9 @@ export default function Settings() {
           </p>
 
           <div className="rounded-md border border-line bg-[#0a0c0e] p-2.5">
-            <p className="mb-1 text-[10px] font-medium tracking-wide text-ink-3 uppercase">Set the API base URL</p>
+            <p className="mb-1 text-[10px] font-medium tracking-wide text-ink-3 uppercase">Frontend environment settings</p>
             <pre className="overflow-x-auto font-mono text-[10.5px] leading-relaxed text-ink-2">
-              {`# frontend/.env\nVITE_API_BASE_URL=http://localhost:8000\n# optional, when the backend sets API_KEY\nVITE_API_KEY=\n\n# then restart\nnpm run dev`}
+              {`# frontend/.env\nVITE_API_BASE_URL=http://localhost:8000\nVITE_SUPABASE_URL=https://your-project.supabase.co\nVITE_SUPABASE_ANON_KEY=your-public-anon-key\n# optional, when the backend sets API_KEY\nVITE_API_KEY=\n\n# then restart\nnpm run dev`}
             </pre>
           </div>
         </div>

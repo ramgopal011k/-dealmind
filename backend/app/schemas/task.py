@@ -31,6 +31,8 @@ class TaskUpdate(BaseModel):
 
 
 class Task(TaskCreate):
+    model_config = ConfigDict(extra="ignore")
+
     id: int
     status: Literal["open", "done"] = "open"
     created_at: datetime

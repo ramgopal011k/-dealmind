@@ -16,8 +16,10 @@ data. Production builds with no `VITE_API_BASE_URL` go straight to demo mode wit
 | --- | --- |
 | Base URL | `VITE_API_BASE_URL` (default `http://localhost:8000`), no trailing slash |
 | Content type | `application/json` for requests and responses |
-| CORS | Allow the frontend origin (e.g. `http://localhost:5173`) with `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key` headers |
-| Auth | Optional shared key: when the backend sets `API_KEY`, every `/api` route except `/api/health` requires `X-API-Key`; frontend sends `VITE_API_KEY` when configured. Unset for local development. |
+| CORS | Allow the frontend origin (e.g. `http://localhost:5173`) with `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key, Authorization, apikey` headers |
+| Auth | Every `/api` route except `/api/health` requires a Supabase access token in `Authorization: Bearer <access-token>`. The backend validates it with Supabase Auth and scopes data by the verified user UUID. |
+| Auth configuration | Backend: `SUPABASE_URL`, `SUPABASE_ANON_KEY`. Frontend: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`. Use the same Supabase project on both sides; never use a service-role key in the frontend. |
+| Optional shared key | If the backend sets `API_KEY`, every protected `/api` route also requires `X-API-Key`; frontend sends `VITE_API_KEY`. This is an additional check, not a replacement for Supabase Auth. |
 | Rate limit | In-memory per-client sliding window, default 240 requests/minute (`RATE_LIMIT_PER_MINUTE`, `0` disables). Exceeding it returns `429` with `Retry-After`. |
 | Errors | Non-2xx with `{ "detail": "human readable message" }` (FastAPI default). Validation `detail` arrays are flattened by the frontend into `field: message`. |
 | Naming | Frontend sends **camelCase**. It accepts camelCase **or** snake_case in responses (both are normalised in `api.js`). |
@@ -32,9 +34,14 @@ GET /api/health        (falls back to /health)
 
 The frontend probes this once at startup with a 1.8 s timeout. In local development the default
 base is `http://localhost:8000`; production builds without `VITE_API_BASE_URL` skip probing and use
-the interactive demo directly. No 2xx answer from a configured backend → labelled demo data with a
-Retry action. A configured backend that is later unreachable does not silently change mode: the
-failed request surfaces its error; use Retry in the top bar or Settings to reconnect.
+the interactive demo directly. Protected API data is never requested before Supabase session
+validation. Missing Supabase configuration blocks access when the API is live. A backend that is
+unreachable uses clearly labelled demo data; a failed live request surfaces its error rather than
+silently switching data sources.
+
+All deals, tasks, and their interactions belong to the authenticated Supabase user. Requests for
+another user's records return `404`. Existing database rows without an owner remain unassigned and
+are not exposed to authenticated users.
 
 ---
 

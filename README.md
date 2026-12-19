@@ -33,18 +33,29 @@ npm ci
 npm run dev          # http://localhost:5173
 ```
 
-Create `frontend/.env` to connect to the backend:
+Create `backend/.env` from `.env.example` and set `SUPABASE_URL` and `SUPABASE_ANON_KEY` for
+your Supabase project. Then create `frontend/.env`:
 
 ```bash
 VITE_API_BASE_URL=http://localhost:8000
-# optional — only if the backend sets API_KEY
+# Required for live API access. Use values from the same Supabase project as the backend.
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-public-anon-key
+# Optional — only if the backend sets API_KEY
 VITE_API_KEY=
 ```
 
-- **Backend reachable** → sidebar shows "Live API connected"; all data is live.
-- **No backend URL in a production build** → the app goes straight into the labelled interactive
-  demo (no error banner). Sample data lives in a separate seeded workspace with example deals in
-  Qualification, Proposal, Negotiation, Closed Lost and Closed Won.
+In Supabase Auth URL Configuration, allow `http://localhost:5173/login` and the deployed
+frontend's `/login` URL for email confirmation and password recovery redirects. The anon key is
+public; never put a Supabase service-role key in the frontend.
+
+- **Backend and Supabase configured** → users sign in before accessing live data; the API verifies
+  their Supabase access token and keeps each user's deals and tasks isolated.
+- **No backend URL and no Supabase configuration** → the app goes straight into the labelled
+  interactive demo (no error banner). Sample data lives in a separate seeded workspace with
+  example deals in Qualification, Proposal, Negotiation, Closed Lost and Closed Won.
+- **Live API configured without Supabase frontend credentials** → the app blocks access and shows
+  the required configuration instead of requesting protected data.
 - **Backend URL configured but unreachable** → the app stays usable with demo data, shows
   "backend unreachable" and offers Retry in the top bar and Settings. A failed live request never
   silently switches the data source; the UI surfaces the error.
@@ -99,10 +110,16 @@ Try asking: *"What did this customer say about security?"*, *"Why was the purcha
   than failing the whole response.
 - Groq calls use configurable timeout and retries. Env: `GROQ_API_KEY`, `GROQ_MODEL`,
   `GROQ_TIMEOUT_SECONDS`, `GROQ_MAX_RETRIES`.
-- Optional `API_KEY`: when set, every `/api` route except `/api/health` requires `X-API-Key`.
+- Every `/api` route except `/api/health` requires a Supabase bearer token. Deals, interactions,
+  and tasks are scoped to the verified user. Configure backend `SUPABASE_URL` and
+  `SUPABASE_ANON_KEY`, and matching frontend `VITE_SUPABASE_URL` and
+  `VITE_SUPABASE_ANON_KEY`.
+- Optional `API_KEY`: when set, it is an additional `X-API-Key` requirement, not a substitute
+  for Supabase Auth.
 - Built-in in-memory per-client rate limit (`RATE_LIMIT_PER_MINUTE`, default 240/min) returns
   `429` with `Retry-After`. `0` disables it.
-- CORS allows `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key`.
+- CORS allows `GET, POST, PATCH, DELETE, OPTIONS` and `Content-Type, Accept, X-API-Key,
+  Authorization, apikey`.
 
 Full endpoint and payload details: [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
 
@@ -114,14 +131,17 @@ Full endpoint and payload details: [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md
 
   ```bash
   docker build -t dealmind-api ./backend
-  docker run -p 8000:8000 -e GROQ_API_KEY=... -e SUPABASE_DB_URL=... dealmind-api
+  docker run -p 8000:8000 -e SUPABASE_URL=... -e SUPABASE_ANON_KEY=... -e SUPABASE_DB_URL=... -e CORS_ORIGINS=https://your-frontend.vercel.app dealmind-api
   ```
 
-  SQLite defaults to `/app/dealmind.sqlite3` inside the container; mount a volume or set
-  `SUPABASE_DB_URL` for durable storage. Set `API_KEY` and restrict `CORS_ORIGINS` in production.
+  Configure `SUPABASE_URL` and `SUPABASE_ANON_KEY` for token verification. Use
+  `SUPABASE_DB_URL` for durable Postgres storage; the container's SQLite file is not suitable for
+  persistent production data. Set `CORS_ORIGINS` to the deployed frontend origin.
 - **Frontend**: static build from `frontend/` (`npm run build` → `dist/`). `frontend/vercel.json`
   configures Vite and SPA rewrites for Vercel; `frontend/public/_redirects` does the same for
-  Netlify. Set `VITE_API_BASE_URL` (and `VITE_API_KEY` if used) at build time.
+  Netlify. Set `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` in the
+  hosting provider's build environment. The frontend Vercel configuration deploys only the web
+  app; the FastAPI backend must also be hosted and reachable at `VITE_API_BASE_URL`.
 - **CI**: `.github/workflows/ci.yml` runs backend `pytest` and frontend `npm ci`, lint, tests and
   build on pushes to `main`, `frontend`, `codex/**` and on pull requests.
 

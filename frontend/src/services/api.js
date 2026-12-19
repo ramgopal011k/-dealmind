@@ -23,6 +23,20 @@ export const API_BASE = (
   configuredBase || (env.DEV ? 'http://localhost:8000' : '')
 ).replace(/\/$/, '')
 const API_KEY = env.VITE_API_KEY || ''
+let accessToken = null
+
+export function setAccessToken(token) {
+  accessToken = token || null
+}
+
+export function createApiHeaders({ token = accessToken, apiKey = API_KEY } = {}) {
+  return {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    ...(apiKey ? { 'X-API-Key': apiKey } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  }
+}
 
 export class ApiError extends Error {
   constructor(message, status, detail) {
@@ -120,16 +134,15 @@ function describeError(data, status) {
 
 async function request(path, { method = 'GET', body, timeout = 20000 } = {}) {
   if (!API_BASE) throw new ApiError('No backend is configured for this build.', 0)
+  if (!accessToken) {
+    throw new ApiError('A valid Supabase session is required to access the live API. Please sign in again.', 401)
+  }
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeout)
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       method,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(API_KEY ? { 'X-API-Key': API_KEY } : {}),
-      },
+      headers: createApiHeaders(),
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: ctrl.signal,
     })
